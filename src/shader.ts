@@ -1,4 +1,4 @@
-import { BODY, BULLET_R, CEILING_Y } from './sdf';
+import { BODY, BULLET_R, BULLET_TRAIL, CEILING_Y } from './sdf';
 
 /*
  * The renderer works in *slice coordinates*: a 3D point x = (right, up, forward)
@@ -13,8 +13,9 @@ import { BODY, BULLET_R, CEILING_Y } from './sdf';
 export const MAX_PRIMS = 22;
 export const MAX_ENEMIES = 8;
 export const MAX_BULLETS = 24;
-const SCALAR_UNIFORMS = 15;
-export const UNIFORM_VECTORS = MAX_PRIMS * 7 + MAX_ENEMIES * 3 + MAX_BULLETS + SCALAR_UNIFORMS;
+const SCALAR_UNIFORMS = 11;
+// Bullets: one vec4 each, plus their trails packed four to a uvec4 (8 bits per component).
+export const UNIFORM_VECTORS = MAX_PRIMS * 7 + MAX_ENEMIES * 3 + MAX_BULLETS + MAX_BULLETS / 4 + SCALAR_UNIFORMS;
 export const UNIFORM_LIMIT = 224;
 
 const f = (x: number) => x.toFixed(4);
@@ -32,7 +33,10 @@ export const fragmentShader = /* glsl */ `
 
 uniform vec2 uRes;
 uniform vec2 uJitter;   // sub-pixel offset for progressive supersampling
-uniform float uTime;
+uniform vec4 uMisc;    // x: game time, y: frozen-time amount, z: death fade (packed: uniform slots are vec4s)
+#define uTime uMisc.x
+#define uSlow uMisc.y
+#define uDeath uMisc.z
 uniform vec4 uCamPos;   // eye, 4D world space
 uniform vec4 uSliceR;   // slice basis in 4D (up is always world Y)
 uniform vec4 uSliceF;
@@ -40,11 +44,10 @@ uniform vec4 uSliceN;   // slice normal
 uniform vec3 uCamF3;    // camera axes in slice coordinates (includes pitch)
 uniform vec3 uCamU3;
 uniform vec3 uLight3;   // light direction projected into the slice
-uniform float uSlow;
-uniform float uDeath;
-uniform int uPrimCount;
-uniform int uEnemyCount;
-uniform int uBulletCount;
+uniform ivec4 uCounts; // x: primitives, y: enemies, z: bullets
+#define uPrimCount uCounts.x
+#define uEnemyCount uCounts.y
+#define uBulletCount uCounts.z
 
 // Primitive i in slice coordinates: q = A0*x.x + A1*x.y + A2*x.z + Q0
 uniform vec4 uPrimA0[MAX_PRIMS];
@@ -62,6 +65,9 @@ uniform vec4 uEnemyState[MAX_ENEMIES]; // x: hit flash, y: scale, z: sees player
 
 // Bullets: xyz = slice coords, w = offset from our slice (sign: >= 0 player, < 0 enemy)
 uniform vec4 uBullet[MAX_BULLETS];
+// Trail of bullet i: byte i % 4 of element i / 4 holds, per component (slice xyz, offset), the 4D
+// vector from the head back to where the bullet was BULLET_TRAIL.time ago, as snorm8 of TRAIL_MAX.
+uniform uvec4 uBulletTrail[MAX_BULLETS / 4];
 
 const float BODY_R = ${f(BODY.radius)};
 const float SEG_A = ${f(BODY.segA)};
@@ -70,6 +76,8 @@ const float HEAD_Y = ${f(BODY.headY)};
 const float HEAD_R = ${f(BODY.headR)};
 const float THICK = ${f(BODY.thick)};
 const float BULLET_R = ${f(BULLET_R)};
+const float TRAIL_MAX = ${f(BULLET_TRAIL.maxLen)};
+const float TRAIL_R = ${f(BULLET_TRAIL.radius)};
 const float CEILING_Y = ${f(CEILING_Y)};
 const vec4 UP = vec4(0.0, 1.0, 0.0, 0.0);
 
@@ -193,18 +201,37 @@ float surfaceSDF(int sid, vec3 x) {
   return primSDF(sid - 1, x);
 }
 
-// Distance between the camera ray segment uCamPos + s * rayEnd (s in 0..1) and the 4D segment
-// a + u * ab (u in 0..1): closest points of two segments (Ericson, Real-Time Collision Detection 5.1.9).
+// Closest approach of the 4D segments o + s * os and a + u * ab (s, u in 0..1), after Ericson,
+// Real-Time Collision Detection 5.1.9. Returns (distance, s, u). ab may be zero (a point).
+vec3 segmentApproach(vec4 o, vec4 os, vec4 a, vec4 ab) {
+  vec4 r = o - a;
+  float aa = dot(os, os), e = dot(ab, ab), f = dot(ab, r);
+  float c = dot(os, r), b = dot(os, ab);
+  float s, u;
+  if (e < 1e-8) {
+    u = 0.0; s = clamp(-c / aa, 0.0, 1.0);
+  } else {
+    float denom = aa * e - b * b;
+    s = denom > 1e-6 ? clamp((b * f - c * e) / denom, 0.0, 1.0) : 0.0;
+    u = (b * s + f) / e;
+    if (u < 0.0) { u = 0.0; s = clamp(-c / aa, 0.0, 1.0); }
+    else if (u > 1.0) { u = 1.0; s = clamp((b - c) / aa, 0.0, 1.0); }
+  }
+  return vec3(length(o + os * s - (a + ab * u)), s, u);
+}
+
+// Distance between the camera ray segment uCamPos + s * rayEnd (s in 0..1) and the 4D segment a + u * ab.
 float raySegmentDistance(vec4 rayEnd, vec4 a, vec4 ab) {
-  vec4 r = uCamPos - a;
-  float aa = dot(rayEnd, rayEnd), e = dot(ab, ab), f = dot(ab, r);
-  float c = dot(rayEnd, r), b = dot(rayEnd, ab);
-  float denom = aa * e - b * b;
-  float s = denom > 1e-6 ? clamp((b * f - c * e) / denom, 0.0, 1.0) : 0.0;
-  float u = (b * s + f) / e;
-  if (u < 0.0) { u = 0.0; s = clamp(-c / aa, 0.0, 1.0); }
-  else if (u > 1.0) { u = 1.0; s = clamp((b - c) / aa, 0.0, 1.0); }
-  return length(uCamPos + rayEnd * s - (a + ab * u));
+  return segmentApproach(uCamPos, rayEnd, a, ab).x;
+}
+
+// Bullet i's trail as a vector from its head, in the same coordinates as uBullet (slice xyz,
+// offset from our slice measured on the side of |uBullet.w|). Unpacks four snorm8 bytes.
+vec4 bulletTrail(int i) {
+  uint v = uBulletTrail[i >> 2][i & 3];
+  vec4 q = vec4((uvec4(v) >> uvec4(0u, 8u, 16u, 24u)) & 0xffu);
+  q -= 256.0 * step(127.5, q);
+  return q * (TRAIL_MAX / 127.0);
 }
 
 // Tetrahedral gradient: 4 distance evaluations instead of 6.
@@ -384,12 +411,23 @@ void main() {
     float glow = exp(-max(dist, 0.0) * 2.8) * (hit && id == ID_ENEMY + i ? 0.07 : 0.28);
     col += (side >= 0.0 ? ANA : KATA) * glow * sc;
   }
+  // Bullets glow around their trail (the 4D segment back to where they were BULLET_TRAIL.time
+  // ago), not just their head, and the trail has a bright core that tapers to nothing at the tail:
+  // direction and speed at a glance, even with time frozen. Like the glows it is only drawn here,
+  // never marched, so it is see-through, cannot be hit and costs one closest approach per bullet.
+  // Parts of the trail far from our slice in W fade out like everything else.
   for (int i = 0; i < MAX_BULLETS; i++) {
     if (i >= uBulletCount) break;
     vec4 b = uBullet[i];
-    float s = clamp(dot(b.xyz, rd), 0.0, tVis);
-    float dist = length(vec4(rd * s - b.xyz, b.w)) - BULLET_R;
-    col += (bulletIsPlayers(i) ? PLAYER_BULLET : ENEMY_BULLET) * exp(-max(dist, 0.0) * 4.0) * 0.45;
+    vec3 bc = bulletIsPlayers(i) ? PLAYER_BULLET : ENEMY_BULLET;
+    vec3 c = segmentApproach(vec4(0.0), vec4(rd * tVis, 0.0), vec4(b.xyz, abs(b.w)), bulletTrail(i));
+    float taper = 1.0 - c.z;                // 1 at the head, 0 at the tail
+    float dist = c.x - BULLET_R * taper;
+    col += bc * exp(-max(dist, 0.0) * 4.0) * 0.45 * (0.35 + 0.65 * taper);
+    // Core: an antialiased tapered capsule, measured in pixels at its distance along the ray.
+    float pxAt = px * max(c.y * tVis, 0.05);
+    float core = clamp((TRAIL_R * taper - c.x) / pxAt + 0.5, 0.0, 1.0) * taper;
+    col = mix(col, bc, core);
   }
 
   // Frozen time: slight desaturation.

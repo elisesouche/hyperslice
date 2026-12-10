@@ -16,7 +16,7 @@ import {
 import { Game } from './game';
 import { UP } from './math4d';
 import { accumulateFragment, copyFragment, fullscreenVertex, resolveFragment } from './post';
-import { BODY, primBoundRadius, primExtentAlong, twistLipschitz } from './sdf';
+import { BODY, BULLET_TRAIL, primBoundRadius, primExtentAlong, twistLipschitz } from './sdf';
 import {
   MAX_BULLETS,
   MAX_ENEMIES,
@@ -78,6 +78,7 @@ export class SliceRenderer {
   // Scratch vectors (render runs every frame).
   private tA = new Vector4();
   private tN = new Vector4();
+  private tT = new Vector4();
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -98,7 +99,7 @@ export class SliceRenderer {
       uniforms: {
         uRes: { value: new Vector2() },
         uJitter: { value: new Vector2() },
-        uTime: { value: 0 },
+        uMisc: { value: new Vector4() },
         uCamPos: { value: new Vector4() },
         uSliceR: { value: new Vector4() },
         uSliceF: { value: new Vector4() },
@@ -106,11 +107,7 @@ export class SliceRenderer {
         uCamF3: { value: new Vector3() },
         uCamU3: { value: new Vector3() },
         uLight3: { value: new Vector3() },
-        uSlow: { value: 0 },
-        uDeath: { value: 0 },
-        uPrimCount: { value: 0 },
-        uEnemyCount: { value: 0 },
-        uBulletCount: { value: 0 },
+        uCounts: { value: new Vector4() },
         uPrimA0: { value: v4s(MAX_PRIMS) },
         uPrimA1: { value: v4s(MAX_PRIMS) },
         uPrimA2: { value: v4s(MAX_PRIMS) },
@@ -122,6 +119,7 @@ export class SliceRenderer {
         uEnemyNormal: { value: v4s(MAX_ENEMIES) },
         uEnemyState: { value: v4s(MAX_ENEMIES) },
         uBullet: { value: v4s(MAX_BULLETS) },
+        uBulletTrail: { value: new Uint32Array(MAX_BULLETS) },
       },
     });
 
@@ -248,7 +246,6 @@ export class SliceRenderer {
     const jitter = u.uJitter.value as Vector2;
     jitter.set(halton((this.frameIndex % 64) + 1, 2) - 0.5, halton((this.frameIndex % 64) + 1, 3) - 0.5);
 
-    u.uTime.value = game.gameTime;
     (u.uCamPos.value as Vector4).copy(eye);
     (u.uSliceR.value as Vector4).copy(R);
     (u.uSliceF.value as Vector4).copy(F);
@@ -258,8 +255,13 @@ export class SliceRenderer {
     (u.uCamF3.value as Vector3).set(0, sp, cp);
     (u.uCamU3.value as Vector3).set(0, cp, -sp);
     (u.uLight3.value as Vector3).set(LIGHT.dot(R), LIGHT.dot(UP), LIGHT.dot(F)).normalize();
-    u.uSlow.value = game.state === 'playing' ? 1 - game.timeScale : 0;
-    u.uDeath.value = game.state === 'dead' ? game.deathFade : 0;
+    const counts = u.uCounts.value as Vector4;
+    (u.uMisc.value as Vector4).set(
+      game.gameTime,
+      game.state === 'playing' ? 1 - game.timeScale : 0,
+      game.state === 'dead' ? game.deathFade : 0,
+      0,
+    );
 
     // Primitives: keep only those that actually cut our hyperplane, and express
     // each as an affine map from slice coordinates into its local 4D frame.
@@ -282,7 +284,7 @@ export class SliceRenderer {
       u.uPrimBound.value[np].set(rel.dot(R), rel.dot(UP), rel.dot(F), Math.sqrt(Math.max(0, rb * rb - dist * dist)));
       np++;
     }
-    u.uPrimCount.value = np;
+    counts.x = np;
 
     // Enemies (4D): skip anything that's fully gone.
     let n = 0;
@@ -296,20 +298,38 @@ export class SliceRenderer {
       u.uEnemyState.value[n].set(e.flash, Math.max(0.001, e.scale), e.seesPlayer && e.alive ? 1 : 0, 0);
       n++;
     }
-    u.uEnemyCount.value = n;
+    counts.y = n;
 
     // Bullets: slice coordinates + offset from our slice; the sign encodes the owner.
+    // Trails: the 4D vector back to where the bullet was BULLET_TRAIL.time ago (never behind
+    // its muzzle), in the same coordinates with the offset flipped to match |offset|, packed
+    // as four snorm8 bytes of BULLET_TRAIL.maxLen (one uint per bullet, four per uvec4).
+    const trails = u.uBulletTrail.value as Uint32Array;
+    const tm = BULLET_TRAIL.maxLen;
+    const snorm8 = (v: number) => Math.round(Math.max(-1, Math.min(1, v / tm)) * 127) & 0xff;
     let b = 0;
     for (const bl of game.bullets) {
       if (b >= MAX_BULLETS) break;
       const rel = this.tA.copy(bl.pos).sub(eye);
-      const off = Math.abs(rel.dot(N));
-      if (off > 2.5) continue; // too far to be seen or to glow
+      const head = rel.dot(N);
+      const trail = this.tT.copy(bl.vel).multiplyScalar(-Math.min(bl.age, BULLET_TRAIL.time));
+      if (trail.length() > tm) trail.setLength(tm);
+      const tail = head + trail.dot(N);
+      // Too far to be seen or to glow: the whole trail on one side, beyond 2.5.
+      if (Math.min(Math.abs(head), Math.abs(tail)) > 2.5 && head * tail > 0) continue;
+      const off = Math.abs(head);
       const w = bl.owner === 'player' ? off : -(off + 1e-4);
       u.uBullet.value[b].set(rel.dot(R), rel.dot(UP), rel.dot(F), w);
+      const side = head < 0 ? -1 : 1;
+      trails[b] =
+        (snorm8(trail.dot(R)) |
+          (snorm8(trail.y) << 8) |
+          (snorm8(trail.dot(F)) << 16) |
+          (snorm8(side * trail.dot(N)) << 24)) >>>
+        0;
       b++;
     }
-    u.uBulletCount.value = b;
+    counts.z = b;
 
     const r = this.renderer;
     // 1. raymarch

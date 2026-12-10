@@ -16,6 +16,18 @@ export const BODY = {
   thick: 0.15,
 };
 export const BULLET_R = 0.12;
+/**
+ * Bullet trails: the path a bullet covered in its last `time` game seconds (so length shows
+ * speed, and a frozen bullet keeps its trail). Purely visual: they exist only in the shader's
+ * glow pass, never in any distance function, so collision, hits and line of sight ignore them.
+ * `maxLen` is also the range of the 8-bit trail encoding (see render.ts).
+ */
+export const BULLET_TRAIL = {
+  time: 0.3,
+  maxLen: 4,
+  /** Radius of the bright core at the head end; it tapers to 0 at the tail. */
+  radius: 0.06,
+};
 /** Height of the ceiling plane (the floor is y = 0). */
 export const CEILING_Y = 5;
 

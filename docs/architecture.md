@@ -51,7 +51,8 @@ hyperplane contains the player. **Hunters** also align with the player's slice a
    - culls primitives that don't cut the hyperplane (exact support-function test),
    - turns each remaining one into an affine map `q = A0·x.x + A1·x.y + A2·x.z + Q0` into its local 4D
      frame, plus a 3D bounding sphere for cheap skipping,
-   - converts bullets to (slice xyz, W offset; sign = owner), culls far enemies.
+   - converts bullets to (slice xyz, W offset; sign = owner) plus a trail vector (back to where the
+     bullet was `BULLET_TRAIL.time` ago, packed as snorm8 into `uBulletTrail`), culls far enemies.
    Enemies are still evaluated in 4D (`toWorld(x)`).
 2. **Raymarch** at `renderScale` × CSS resolution with a sub-pixel jitter, into a render target.
 3. **Temporal upsampling + TAA** (`post.ts`): every frame is jittered, and its low-res samples are
@@ -77,7 +78,8 @@ lines for terrain. No ground grid.
 
 4D cues: sky tinted by absolute W (`wHue`; rarely visible now that there is a ceiling), W grid lines on
 the floor only when the slice is tilted, creatures near but not in your slice glow pink (+W, "ana") /
-blue (−W, "kata"), bullets glow too (the glows are deliberately smooth, not cel shaded); enemy cut faces
+blue (−W, "kata"), bullets glow along a tapered trail that shows direction and speed even with time frozen; trails are visual
+only, never in a distance function, so they can't be hit and don't block sight (the glows are deliberately smooth, not cel shaded); enemy cut faces
 hatched.
 
 World: floor y = 0 and ceiling `CEILING_Y` (`sdf.ts`) are analytic planes (no uniforms). Shadow rays

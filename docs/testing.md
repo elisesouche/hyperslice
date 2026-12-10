@@ -16,9 +16,9 @@ results into the DOM. Start with `nix-shell --run 'npm run harness'` (port 5199)
 
 | Page | What it checks |
 |---|---|
-| `render.html` | Reference views: spawn, walk, w=2.6, tilted slice, twisted walls + ceiling (w=0, w=−3), rotated enemy + bullet, offset enemy (glow), 60° enemy (cut); most prims any slice cuts vs. `MAX_PRIMS`; small benchmark |
+| `render.html` | Reference views: spawn, walk, w=2.6, tilted slice, twisted walls + ceiling (w=0, w=−3), rotated enemy + bullet, offset enemy (glow), 60° enemy (cut), bullet trails with time frozen (straight ahead and looking down; scene in `bullets.js`); most prims any slice cuts vs. `MAX_PRIMS`; small benchmark |
 | `sim.html` | AI activation/firing over 10 s with the player standing still at full speed (player should die ~2.5–3 s); hit tests: aligned enemy dies, enemy offset 1.0 in W survives, 60° rotated enemy dies |
-| `bench.html` | Full pipeline frame time at 1080p for render scales 0.5 / 0.75 / 1 |
+| `bench.html` | Full pipeline frame time at 1080p for render scales 0.5 / 0.75 / 1: spawn, mid-room w=2.6, spawn + 16 bullets |
 | `aa.html` | Zoomed crop: single half-res frame vs. 20 still frames upsampled to full res vs. 30 frames of strafing (TAA) |
 | `playtest.html`, `remote.html` | Scripted bots and the remote-controlled game (see below) |
 | `diag.html` | Text-only pipeline check (usable under `RFP=1`): float-buffer support, `MAX_TEXTURE_SIZE`, render-target completeness incl. a 2560×1440 window, GL errors |
