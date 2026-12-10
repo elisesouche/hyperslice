@@ -2,6 +2,7 @@
 <script type=module>
 import { Game } from '../../src/game.ts';
 import { SliceRenderer } from '../../src/render.ts';
+import { bulletScene } from './bullets.js';
 const log = (s) => document.getElementById('log').textContent += s + '\n';
 try {
   const canvas = document.getElementById('c');
@@ -9,7 +10,8 @@ try {
   r.renderer.setPixelRatio(1);
   const gl = r.renderer.getContext(); const px = new Uint8Array(4);
   game.timeScale = 1; // "moving": no accumulation shortcut
-  const views = [['spawn', () => { game.reset(); }], ['mid-room w=2.6', () => { game.reset(); game.player.pos.set(0,0,-4,2.6); }]];
+  const views = [['spawn', () => { game.reset(); }], ['mid-room w=2.6', () => { game.reset(); game.player.pos.set(0,0,-4,2.6); }],
+    ['spawn + 16 bullets', () => { game.reset(); bulletScene(game, 'bench'); }]];
   for (const scale of [0.5, 0.75, 1.0]) {
     r.renderScale = scale; r.resize(1920, 1080);
     for (const [name, setup] of views) {

@@ -69,6 +69,8 @@ export interface Bullet {
   vel: Vector4;
   owner: 'player' | 'enemy';
   life: number;
+  /** Game seconds since it was fired (caps the trail so it never reaches behind the muzzle). */
+  age: number;
 }
 
 export type GameState = 'playing' | 'dead' | 'won';
@@ -176,6 +178,7 @@ export class Game {
       vel: dir.multiplyScalar(PLAYER_BULLET_SPEED),
       owner: 'player',
       life: 3,
+      age: 0,
     });
     // Gunshots wake things up nearby, across W too.
     for (const e of this.enemies) {
@@ -286,6 +289,7 @@ export class Game {
         vel: dir.multiplyScalar(ENEMY_BULLET_SPEED),
         owner: 'enemy',
         life: 6,
+        age: 0,
       });
       e.fireTimer = e.kind === 'hunter' ? 1.4 + Math.random() * 0.8 : 2.4 + Math.random();
     } else if (e.fireTimer <= 0) {
@@ -324,6 +328,7 @@ export class Game {
         }
       }
       b.life -= dt;
+      b.age += dt;
       if (alive && b.life > 0) keep.push(b);
     }
     this.bullets = keep;
