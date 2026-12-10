@@ -11,6 +11,11 @@ NixOS without global Node: prefix with `nix-shell --run '…'` (see `shell.nix`)
 - `npm run dev` — play at http://localhost:5173
 - `npm run typecheck` / `npm run build` — run both after every change
 - `npm run harness` + `tools/shot.sh` — headless render/gameplay checks, see docs/testing.md
+- `tools/play.sh start` — play the game yourself from the shell: `look` / `step hold=… turn=… shoot=1` print the
+  HUD as text and save a screenshot (open it with the Read tool). Game time only passes inside `step`. After
+  editing code, `tools/play.sh stop && tools/play.sh start` so the headless page runs the new build.
+  `PLAY_DIR` is only read when the relay starts (default output /tmp/hyperslice-play). See docs/testing.md.
+- `tools/playtest.sh` — bot playthrough stats; use it to measure AI / balance changes
 
 ## Rules that are easy to break
 
@@ -26,6 +31,8 @@ NixOS without global Node: prefix with `nix-shell --run '…'` (see `shell.nix`)
 - Don't use the SUPERHOT name or look in the game itself; the in-game title is "HYPERSLICE".
 
 ## Docs
+
+- TODO.md — open work: the enemy AI is a placeholder and the game needs actual level design
 
 - docs/architecture.md — the 4D model, file map, game loop, rendering pipeline
 - docs/constraints.md — browser, GPU and keyboard constraints of the user's machine and why the code looks the way it does

@@ -20,6 +20,7 @@ results into the DOM. Start with `nix-shell --run 'npm run harness'` (port 5199)
 | `sim.html` | AI activation/firing over 10 s with the player standing still at full speed (player should die ~2.5–3 s); hit tests: aligned enemy dies, enemy offset 1.0 in W survives, 60° rotated enemy dies |
 | `bench.html` | Full pipeline frame time at 1080p for render scales 0.5 / 0.75 / 1 |
 | `aa.html` | Zoomed crop: single half-res frame vs. 20 still frames upsampled to full res vs. 30 frames of strafing (TAA) |
+| `playtest.html`, `remote.html` | Scripted bots and the remote-controlled game (see below) |
 | `diag.html` | Text-only pipeline check (usable under `RFP=1`): float-buffer support, `MAX_TEXTURE_SIZE`, render-target completeness incl. a 2560×1440 window, GL errors |
 
 Capture with:
@@ -42,6 +43,41 @@ Gotchas:
   serving the old module. Restart the harness before captures you rely on, and sanity-check that the
   image actually changed.
 - Kill only the processes you started (match on your profile dir / port), not every `vite`/`firefox`.
+
+## Playing the game from a shell (agents)
+
+`tools/play.sh` lets Claude Code (or anyone) play through the real game and renderer, one command at a
+time, and see what a player sees. A headless Firefox runs `tools/harness/remote.html`; the relay
+`tools/play/server.mjs` (port 5198, no dependencies) passes commands to it.
+
+```sh
+tools/play.sh start                        # starts the harness server if needed, the relay and Firefox
+tools/play.sh look                         # HUD as text + screenshot path (also /tmp/hyperslice-play/latest.png)
+tools/play.sh step hold=forward,kata secs=0.5 turn=20     # hold actions, mouse-turn (deg) over the step
+tools/play.sh step aim=527,285 shoot=1     # centre screenshot pixel (x,y) on the crosshair, then fire
+tools/play.sh step secs=3 noshot=1         # stand still (time crawls at 3%)
+tools/play.sh reset seed=4 / size w=1280 h=720 / debug (true positions: cheating, for diagnosis)
+tools/play.sh stop
+```
+
+- Actions: `forward back left right kata ana tiltUp tiltDown` (layout-independent). Steps run at a fixed
+  60 fps; game time only advances inside `step`, so thinking between commands is a free pause.
+- The text reply is what the HUD tells a player: time scale, your W / tilt, gun state, the compass
+  (each enemy's W offset, slice angle, distance, dormant/active/SEES YOU) and events (kills, enemy
+  shots, death). Find targets in the screenshot and aim with `aim=x,y`.
+- Screenshots are 960×540 by default; each renders the last 10 frames of the step and then settles the
+  temporal accumulation (40 still frames), so they look like the player stopping at that moment.
+- Editing harness files makes Vite reload the page, which resets the game.
+- Enemy randomness is seeded (`reset seed=N`), so a run can be replayed command for command.
+
+## Scripted bots
+
+`tools/harness/bots.js` has scripted players (`idle`, `turret`, `hunter`, `dodger`) and `run(bot, seed)`,
+which plays a seeded run with a fake `Input` and records kills, enemy shots and death forensics (which
+enemy fired the killing bullet, whether the shooter and the bullet were visible on screen). Good for
+quick balance statistics over many seeds: `tools/playtest.sh ['bots=hunter&n=30']` prints them in
+seconds (needs the harness server). `playtest.html?bots=&shots=1&bot=dodger&seed=3` with
+`tools/shot.sh` renders frames of one run.
 
 ## Reference numbers (1080p, full pipeline, `bench.html` spawn / mid-room, Dec 2026)
 

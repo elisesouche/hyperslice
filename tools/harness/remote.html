@@ -1,0 +1,150 @@
+<!doctype html><html><head><meta charset=utf-8></head>
+<body style="margin:0;background:#111;color:#fff;font:12px monospace">
+<!-- Remote-controlled game for agents (tools/play.sh, docs/testing.md). Hidden DOM for the real Hud. -->
+<div style="display:none"><div id=info></div><div id=time-fill></div><div id=message></div><div id=help></div></div>
+<canvas id=compass width=220 height=150 style="display:none"></canvas>
+<canvas id=view style="display:none"></canvas>
+<canvas id=shot></canvas>
+<pre id=log></pre>
+<script type=module>
+import { Game } from '../../src/game.ts';
+import { SliceRenderer } from '../../src/render.ts';
+import { Hud } from '../../src/hud.ts';
+import { Layout } from '../../src/layout.ts';
+import { dist4, sliceAngle } from '../../src/math4d.ts';
+import { BULLET_R } from '../../src/sdf.ts';
+import { FakeInput, seeded, SENS, DT } from './bots.js';
+
+const RELAY = `http://127.0.0.1:${new URLSearchParams(location.search).get('relay') || 5198}`;
+const ACTIONS = ['forward', 'back', 'left', 'right', 'kata', 'ana', 'tiltUp', 'tiltDown'];
+const view = document.getElementById('view'), shot = document.getElementById('shot');
+const renderer = new SliceRenderer(view);
+let shaderError = '';
+renderer.renderer.debug.onShaderError = (gl, prog, vs, fs) => { shaderError = gl.getShaderInfoLog(fs) || 'shader error'; };
+renderer.renderScale = 1;
+const hud = new Hud();
+hud.updateHelp(new Layout());
+let W = 960, H = 540;
+renderer.resize(W, H);
+
+let game, input, seed = 1;
+function reset(s) { seed = s; Math.random = seeded(s); game = new Game(); input = new FakeInput(); }
+reset(1);
+
+/** Rotation (yaw right, pitch up, radians) that centres screen pixel (x, y). Same projection as shader.ts. */
+function pixelToTurn(x, y) {
+  const ux = (2 * x - W) / H, uy = (H - 2 * y) / H;
+  const p = game.player, f = p.camForward(), u = p.camUp();
+  const d = f.clone().multiplyScalar(1.5).addScaledVector(p.right, ux).addScaledVector(u, uy);
+  const yaw = Math.atan2(d.dot(p.right), d.dot(p.forward));
+  const pitch = Math.atan2(d.y, Math.hypot(d.dot(p.right), d.dot(p.forward))) - p.pitch;
+  return [yaw, pitch];
+}
+
+/** What a player could know from the HUD (no hidden positions). */
+function hudText(events) {
+  const p = game.player;
+  const alive = game.enemies.filter((e) => e.alive);
+  const lines = [
+    `state ${game.state}  real ${game.realTime.toFixed(2)}s  game ${game.gameTime.toFixed(2)}s  timeScale ${game.timeScale.toFixed(2)}`,
+    `you: w ${p.pos.w.toFixed(2)}  tilt ${game.tiltDegrees().toFixed(0)}°  pitch ${(p.pitch * 57.3).toFixed(0)}°  gun ${p.cooldown > 0 ? 'cooling' : 'ready'}  enemies ${alive.length}/${game.enemies.length}`,
+    `compass (W offset from your slice, slice angle, distance, status):`,
+  ];
+  game.enemies.forEach((e, i) => {
+    if (!e.alive) return;
+    const st = e.seesPlayer ? 'SEES YOU' : e.active ? 'active' : 'dormant';
+    lines.push(`  #${i} offset ${game.sliceOffset(e.pos).toFixed(2).padStart(6)}  angle ${(sliceAngle(e.normal, p.normal) * 57.3).toFixed(0).padStart(2)}°  dist ${dist4(e.pos, p.pos).toFixed(1).padStart(4)}  ${st}`);
+  });
+  const near = game.bullets.filter((b) => b.owner === 'enemy' && Math.abs(game.sliceOffset(b.pos)) < BULLET_R + 0.3).length;
+  if (near) lines.push(`enemy bullets near your slice: ${near}`);
+  if (events.length) lines.push('events: ' + events.join('; '));
+  if (shaderError) lines.push('SHADER ERROR ' + shaderError);
+  return lines.join('\n');
+}
+
+/** Full truth for debugging, not for fair play. */
+function debugText() {
+  const f = (v) => `(${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)}, ${v.w.toFixed(2)})`;
+  const p = game.player;
+  return [`player pos ${f(p.pos)} fwd ${f(p.forward)} right ${f(p.right)} normal ${f(p.normal)} seed ${seed}`,
+    ...game.enemies.map((e, i) => `#${i} ${e.kind} alive ${e.alive} active ${e.active} pos ${f(e.pos)} normal ${f(e.normal)}`),
+    ...game.bullets.map((b) => `bullet ${b.owner} pos ${f(b.pos)} vel ${f(b.vel)} sliceOffset ${game.sliceOffset(b.pos).toFixed(2)}`)].join('\n');
+}
+
+function drawShot() {
+  // The accumulation buffer forgets over ~32 frames; settle fully so stale samples (e.g. a
+  // bullet that just left the muzzle) do not linger across commands.
+  for (let i = 0; i < 40; i++) renderer.render(game);
+  renderer.renderer.getContext().finish();
+  hud.update(game, true, renderer.renderScale, 1);
+  shot.width = W; shot.height = H;
+  const c = shot.getContext('2d');
+  c.drawImage(view, 0, 0, W, H);
+  c.drawImage(document.getElementById('compass'), W - 236, 14);
+  c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 1.5;
+  c.beginPath(); c.arc(W / 2, H / 2, 3, 0, 7); c.stroke();
+  c.font = '13px monospace'; c.fillStyle = '#fff';
+  c.fillText(document.getElementById('info').textContent, 14, 22);
+  c.fillStyle = 'rgba(0,0,0,.4)'; c.fillRect(14, 32, 180, 5);
+  c.fillStyle = '#f6a'; c.fillRect(14, 32, 180 * game.timeScale, 5);
+  if (game.state !== 'playing') {
+    c.font = 'bold 48px monospace'; c.textAlign = 'center'; c.fillStyle = '#fff';
+    c.fillText(game.state === 'dead' ? 'SLICED' : 'CLEARED', W / 2, H / 2 - 30); c.textAlign = 'left';
+  }
+  return shot.toDataURL('image/png');
+}
+
+function step(cmd, events) {
+  const secs = Math.max(0, +(cmd.secs ?? 0));
+  const frames = Math.max(1, Math.round(secs * 60));
+  const hold = (cmd.hold || '').split(',').filter(Boolean);
+  for (const h of hold) if (!ACTIONS.includes(h)) throw `unknown action "${h}" (use ${ACTIONS.join(', ')})`;
+  let yaw = (+(cmd.turn || 0) * Math.PI) / 180, pitch = (+(cmd.pitch || 0) * Math.PI) / 180;
+  if (cmd.aim) { const [x, y] = cmd.aim.split(',').map(Number); const [a, b] = pixelToTurn(x, y); yaw += a; pitch += b; }
+  // Aim-and-shoot happens on the first frame; plain turns are spread over the step like a mouse drag.
+  const spread = cmd.aim || cmd.shoot ? 1 : frames;
+  const aliveBefore = game.enemies.map((e) => e.alive);
+  for (let f = 0; f < frames && game.state === 'playing'; f++) {
+    input.held = new Set(hold);
+    if (f < spread) { input.dx = yaw / spread / SENS; input.dy = -pitch / spread / SENS; }
+    if (f === 0 && cmd.shoot) {
+      if (game.player.cooldown > 0) events.push('gun not ready, no shot');
+      input.click = true;
+    }
+    game.update(DT, input);
+    if (f >= frames - 10) renderer.render(game); // real frames before the shot, for the temporal history
+    for (const b of game.bullets) {
+      if (b.owner === 'enemy' && !b._seen) { b._seen = 1; events.push(`an enemy fired @${game.realTime.toFixed(2)}s`); }
+    }
+    game.enemies.forEach((e, i) => { if (aliveBefore[i] && !e.alive) { aliveBefore[i] = false; events.push(`killed #${i} @${game.realTime.toFixed(2)}s`); } });
+  }
+  if (game.state === 'dead') events.push('YOU DIED');
+  if (game.state === "won") events.push("LEVEL CLEARED");
+}
+
+async function handle(cmd) {
+  let text = "", png = null;
+  const events = [];
+  try {
+    switch (cmd.op) {
+      case 'reset': reset(+(cmd.seed || seed)); break;
+      case 'size': W = +cmd.w || 960; H = +cmd.h || 540; renderer.resize(W, H); break;
+      case 'debug': text = debugText(); break;
+      case 'look': break;
+      case "step": step(cmd, events); break;
+      default: text = `unknown op "${cmd.op}"`;
+    }
+    if (cmd.op !== 'debug') { png = cmd.noshot ? null : drawShot(); text = (text ? text + '\n' : '') + hudText(events); }
+  } catch (err) { text = typeof err === "string" ? err : "ERR " + err + "\n" + err.stack; }
+  await fetch(RELAY + '/result', { method: 'POST', body: JSON.stringify({ id: cmd.id, text, png }) });
+}
+async function loop() {
+  for (;;) {
+    try {
+      const r = await fetch(RELAY + '/poll');
+      if (r.status === 200) await handle(await r.json());
+    } catch { await new Promise((ok) => setTimeout(ok, 1000)); }
+  }
+}
+loop();
+</script></body></html>

@@ -381,7 +381,7 @@ void main() {
     vec4 a = uEnemyPos[i] + UP * SEG_A;
     float dist = raySegmentDistance(rayEnd, a, UP * (HEAD_Y - SEG_A)) - BODY_R * sc;
     float side = dot(uEnemyPos[i] - uCamPos, uSliceN);
-    float glow = exp(-max(dist, 0.0) * 2.2) * (hit && id == ID_ENEMY + i ? 0.15 : 0.55);
+    float glow = exp(-max(dist, 0.0) * 2.8) * (hit && id == ID_ENEMY + i ? 0.07 : 0.28);
     col += (side >= 0.0 ? ANA : KATA) * glow * sc;
   }
   for (int i = 0; i < MAX_BULLETS; i++) {
@@ -389,7 +389,7 @@ void main() {
     vec4 b = uBullet[i];
     float s = clamp(dot(b.xyz, rd), 0.0, tVis);
     float dist = length(vec4(rd * s - b.xyz, b.w)) - BULLET_R;
-    col += (bulletIsPlayers(i) ? PLAYER_BULLET : ENEMY_BULLET) * exp(-max(dist, 0.0) * 3.0) * 0.9;
+    col += (bulletIsPlayers(i) ? PLAYER_BULLET : ENEMY_BULLET) * exp(-max(dist, 0.0) * 4.0) * 0.45;
   }
 
   // Frozen time: slight desaturation.

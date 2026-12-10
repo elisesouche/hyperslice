@@ -1,0 +1,58 @@
+<!doctype html><html><head><meta charset=utf-8></head>
+<body style="margin:0;background:#222;color:#fff;font:13px monospace">
+<pre id=log></pre><div id=out style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px"></div>
+<canvas id=c style="display:none"></canvas>
+<script type=module>
+// Scripted playtest (see bots.js and docs/testing.md). URL parameters:
+//   bots=idle,turret,hunter,dodger   strategies to run     n=12   seeds 1..n per strategy
+//   shots=1&bot=dodger&seed=3        also render frames of one run (every 4 s, kills, death)
+import { BOTS, run, describe } from './bots.js';
+const out = [];
+const log = (s) => { out.push(s); document.getElementById('log').textContent = out.join('\n'); };
+// Text goes to stdout too when browser.dom.window.dump.enabled is set (tools/playtest.sh).
+const dump = (s) => window.dump?.(s + '\n');
+try {
+  const q = new URLSearchParams(location.search);
+  const n = +(q.get('n') || 12);
+  for (const bot of (q.get('bots') || 'idle,turret,hunter,dodger').split(',')) {
+    if (!BOTS[bot]) { log(`unknown bot ${bot}`); continue; }
+    const rows = []; let won = 0, dead = 0, kills = 0, real = 0, gameT = 0;
+    for (let s = 1; s <= n; s++) {
+      const r = run(bot, s);
+      won += r.game.state === 'won'; dead += r.game.state === 'dead';
+      kills += r.game.enemies.filter((e) => !e.alive).length; real += r.game.realTime; gameT += r.game.gameTime;
+      rows.push('  ' + describe(s, r));
+    }
+    const head = `== ${bot}: won ${won}/${n} died ${dead}/${n} timeout ${n - won - dead} ` +
+      `avg kills ${(kills / n).toFixed(1)} avg real ${(real / n).toFixed(1)}s avg game ${(gameT / n).toFixed(1)}s`;
+    log([head, ...rows].join('\n')); dump([head, ...rows].join('\n'));
+  }
+
+  if (q.get('shots')) {
+    const { SliceRenderer } = await import('../../src/render.ts');
+    const canvas = document.getElementById('c');
+    const r = new SliceRenderer(canvas);
+    r.renderer.debug.onShaderError = (gl, prog, vs, fs) => log('SHADER ERROR ' + gl.getShaderInfoLog(fs));
+    r.renderScale = 1; r.resize(560, 315);
+    const snap = (game, label) => {
+      for (let i = 0; i < 4; i++) r.render(game); // a few frames so accumulation settles
+      r.renderer.getContext().finish();
+      const img = new Image(); img.src = canvas.toDataURL(); img.style.width = '100%';
+      const d = document.createElement('div'), p = game.player;
+      d.append(`${label} t=${game.realTime.toFixed(1)}s w=${p.pos.w.toFixed(2)} tilt=${game.tiltDegrees().toFixed(0)} ` +
+        `ts=${game.timeScale.toFixed(2)} alive=${game.enemies.filter((e) => e.alive).length}`, img);
+      document.getElementById('out').append(d);
+    };
+    const bot = q.get('bot') || 'dodger', seed = +(q.get('seed') || 1);
+    let kills = 0, next = 0, deadShot = false;
+    const res = run(bot, seed, { onFrame(g) {
+      const k = g.enemies.filter((e) => !e.alive).length;
+      if (k > kills) { kills = k; snap(g, 'kill'); }
+      else if (g.state === 'dead' && !deadShot) { deadShot = true; snap(g, 'DEAD'); }
+      else if (g.realTime >= next) { next += 4; snap(g, 'every 4s'); }
+    } });
+    log(`shots: ${bot} ` + describe(seed, res));
+  }
+} catch (err) { log('ERR ' + err + '\n' + err.stack); dump('ERR ' + err + '\n' + err.stack); }
+log('done'); dump('done');
+</script></body></html>
