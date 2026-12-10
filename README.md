@@ -20,7 +20,8 @@ npm run dev          # http://localhost:5173
 | R / F | tilt your slice into W |
 | click | shoot (bullets stay in your slice) |
 | - / + | maximum render resolution (resolution adapts automatically below it to keep ~60 fps) |
-| H | toggle help |
+| U | toggle the debug overlay (status line, time bar, slice compass, help) — hidden by default |
+| H | toggle the help panel (inside the debug overlay) |
 | L | switch keyboard layout (QWERTY / AZERTY), remembered |
 
 ## How it works
@@ -33,7 +34,7 @@ npm run dev          # http://localhost:5173
 - `src/layout.ts` — controls are bound to letters per layout (hardened Firefox spoofs physical key codes).
 - `src/sdf.ts` — CPU mirror of the shader's distance functions (collision, hits, line of sight). Keep in sync.
 - `src/game.ts` — player, enemy AI, bullets, time scale.
-- `src/hud.ts` — HUD and the slice compass (x: offset in W from your slice, y: angle between slices).
+- `src/hud.ts` — on-screen UI: by default only a crosshair and a one-line click-to-play / retry prompt; the debug overlay (U) adds the status line, time bar, help and the slice compass (x: offset in W from your slice, y: angle between slices).
 
 Every creature is a 3D body in its own hyperplane, thickened by `BODY.thick` along its normal.
 Seeing / hitting something requires its body to intersect your slice:

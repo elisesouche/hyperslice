@@ -8,14 +8,18 @@
  * The layout is detected when the browser reports real physical codes (e.g. the key in
  * the W position types "z"), can be toggled with L (same place on both layouts), and is
  * remembered between sessions.
+ *
+ * `ui` (U, same place on both layouts) toggles the debug overlay (HUD, compass, help),
+ * which is hidden by default; `help` (H) only hides the help panel inside that overlay.
  */
 
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'kata' | 'ana' | 'tiltUp' | 'tiltDown' | 'help' | 'layout';
+export type Action =
+  | 'forward' | 'back' | 'left' | 'right' | 'kata' | 'ana' | 'tiltUp' | 'tiltDown' | 'help' | 'layout' | 'ui';
 export type LayoutName = 'qwerty' | 'azerty';
 
 const BINDINGS: Record<LayoutName, Record<Action, string>> = {
-  qwerty: { forward: 'w', back: 's', left: 'a', right: 'd', kata: 'q', ana: 'e', tiltUp: 'r', tiltDown: 'f', help: 'h', layout: 'l' },
-  azerty: { forward: 'z', back: 's', left: 'q', right: 'd', kata: 'a', ana: 'e', tiltUp: 'r', tiltDown: 'f', help: 'h', layout: 'l' },
+  qwerty: { forward: 'w', back: 's', left: 'a', right: 'd', kata: 'q', ana: 'e', tiltUp: 'r', tiltDown: 'f', help: 'h', layout: 'l', ui: 'u' },
+  azerty: { forward: 'z', back: 's', left: 'q', right: 'd', kata: 'a', ana: 'e', tiltUp: 'r', tiltDown: 'f', help: 'h', layout: 'l', ui: 'u' },
 };
 
 /** Physical positions whose letter differs between the two layouts: code → letter on AZERTY. */

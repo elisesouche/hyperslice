@@ -33,15 +33,19 @@
       #message h1 { margin: 0; font-size: 56px; letter-spacing: .3em; font-weight: 700; }
       #fatal { display: none; left: 16px; right: 16px; top: 60px; max-height: 70vh; overflow: auto; background: rgba(60,0,10,.9); padding: 12px; font-size: 12px; white-space: pre-wrap; z-index: 10; }
       #message p { margin: 10px 0 0; font-size: 14px; opacity: .85; letter-spacing: .1em; }
+      /* Default view: only the world (plus crosshair). The debug overlay (U, body.ui-on) brings back
+         HUD, compass and help; without it the menu / death / win message shrinks to one quiet line. */
+      body:not(.ui-on) .debug-ui { display: none; }
+      body:not(.ui-on) #message { background: none; justify-content: flex-end; padding-bottom: 22vh; box-sizing: border-box; }
     </style>
   </head>
   <body>
     <canvas id="view"></canvas>
     <div id="crosshair" class="hud"></div>
-    <div id="info" class="hud"></div>
-    <div id="time" class="hud"><div id="time-fill"></div></div>
-    <canvas id="compass" class="hud" width="220" height="150"></canvas>
-    <div id="help" class="hud"></div>
+    <div id="info" class="hud debug-ui"></div>
+    <div id="time" class="hud debug-ui"><div id="time-fill"></div></div>
+    <canvas id="compass" class="hud debug-ui" width="220" height="150"></canvas>
+    <div id="help" class="hud debug-ui"></div>
     <div id="message" class="hud"></div>
     <pre id="fatal" class="hud"></pre>
     <script type="module" src="/src/main.ts"></script>

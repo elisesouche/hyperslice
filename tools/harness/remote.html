@@ -25,6 +25,7 @@ renderer.renderScale = 1;
 const hud = new Hud();
 hud.updateHelp(new Layout());
 let W = 960, H = 540;
+let ui = false; // draw the debug overlay into screenshots (`tools/play.sh ui`); off like the game
 renderer.resize(W, H);
 
 let game, input, seed = 1;
@@ -76,20 +77,25 @@ function drawShot() {
   // bullet that just left the muzzle) do not linger across commands.
   for (let i = 0; i < 40; i++) renderer.render(game);
   renderer.renderer.getContext().finish();
+  hud.setVisible(ui);
   hud.update(game, true, renderer.renderScale, 1);
   shot.width = W; shot.height = H;
   const c = shot.getContext('2d');
   c.drawImage(view, 0, 0, W, H);
-  c.drawImage(document.getElementById('compass'), W - 236, 14);
   c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 1.5;
   c.beginPath(); c.arc(W / 2, H / 2, 3, 0, 7); c.stroke();
-  c.font = '13px monospace'; c.fillStyle = '#fff';
-  c.fillText(document.getElementById('info').textContent, 14, 22);
-  c.fillStyle = 'rgba(0,0,0,.4)'; c.fillRect(14, 32, 180, 5);
-  c.fillStyle = '#f6a'; c.fillRect(14, 32, 180 * game.timeScale, 5);
+  if (ui) { // the debug overlay, as the game shows it after pressing U
+    c.drawImage(document.getElementById('compass'), W - 236, 14);
+    c.font = '13px monospace'; c.fillStyle = '#fff';
+    c.fillText(document.getElementById('info').textContent, 14, 22);
+    c.fillStyle = 'rgba(0,0,0,.4)'; c.fillRect(14, 32, 180, 5);
+    c.fillStyle = '#f6a'; c.fillRect(14, 32, 180 * game.timeScale, 5);
+  }
   if (game.state !== 'playing') {
-    c.font = 'bold 48px monospace'; c.textAlign = 'center'; c.fillStyle = '#fff';
-    c.fillText(game.state === 'dead' ? 'SLICED' : 'CLEARED', W / 2, H / 2 - 30); c.textAlign = 'left';
+    c.textAlign = 'center'; c.fillStyle = '#fff';
+    if (ui) { c.font = 'bold 48px monospace'; c.fillText(game.state === 'dead' ? 'SLICED' : 'CLEARED', W / 2, H / 2 - 30); }
+    else { c.font = '14px monospace'; c.fillText(game.state === 'dead' ? 'sliced · click to retry' : 'cleared · click to play again', W / 2, H * 0.78); }
+    c.textAlign = 'left';
   }
   return shot.toDataURL('image/png');
 }
@@ -131,6 +137,7 @@ async function handle(cmd) {
       case 'size': W = +cmd.w || 960; H = +cmd.h || 540; renderer.resize(W, H); break;
       case 'debug': text = debugText(); break;
       case 'look': break;
+      case 'ui': ui = cmd.on === undefined ? !ui : cmd.on === '1'; text = `debug overlay in screenshots: ${ui ? 'on' : 'off'}`; break;
       case "step": step(cmd, events); break;
       default: text = `unknown op "${cmd.op}"`;
     }

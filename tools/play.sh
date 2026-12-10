@@ -18,26 +18,32 @@
 #   tools/play.sh reset [seed=N]        restart the level (enemy randomness is seeded)
 #   tools/play.sh size w=960 h=540      screenshot / render size
 #   tools/play.sh debug                 true positions of everything (cheating; for diagnosis)
+#   tools/play.sh ui [on=1|on=0]        toggle the debug overlay (HUD, compass) in screenshots; off by
+#                                       default like the game (U in game). The text reply is always printed.
 #
-# Env: PLAY_DIR (screenshots + logs, default /tmp/hyperslice-play), NVIDIA=1 (render on the dGPU).
+# Env: PLAY_DIR (screenshots + logs, default /tmp/hyperslice-play), NVIDIA=1 (render on the dGPU),
+#      HARNESS_PORT (default 5199) / RELAY_PORT (default 5198) to run a second instance side by side
+#      (set them, and PLAY_DIR, for every command of that instance).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DIR=${PLAY_DIR:-/tmp/hyperslice-play}
-RELAY=http://127.0.0.1:5198
+HPORT=${HARNESS_PORT:-5199}
+RPORT=${RELAY_PORT:-5198}
+RELAY=http://127.0.0.1:$RPORT
 mkdir -p "$DIR"
 
 up() { curl -s -o /dev/null --max-time 2 "$1"; }
 
 start() {
-  if ! up http://localhost:5199/; then
-    nohup nix-shell --run 'npm run harness' >"$DIR/harness.log" 2>&1 &
+  if ! up http://localhost:$HPORT/; then
+    nohup nix-shell --run "npx vite tools/harness --port $HPORT --strictPort" >"$DIR/harness.log" 2>&1 &
     echo $! >"$DIR/harness.pid"
   fi
   if ! up $RELAY/status; then
-    OUT_DIR=$DIR nohup nix-shell --run 'node tools/play/server.mjs' >"$DIR/relay.log" 2>&1 &
+    PORT=$RPORT OUT_DIR=$DIR nohup nix-shell --run 'node tools/play/server.mjs' >"$DIR/relay.log" 2>&1 &
     echo $! >"$DIR/relay.pid"
   fi
-  for _ in $(seq 60); do up http://localhost:5199/ && up $RELAY/status && break; sleep 1; done
+  for _ in $(seq 60); do up http://localhost:$HPORT/ && up $RELAY/status && break; sleep 1; done
   if ! curl -s $RELAY/status | grep -q 'connected: true'; then
     profile="$DIR/profile"; rm -rf "$profile"; mkdir -p "$profile"
     echo 'user_pref("webgl.force-enabled", true);' >"$profile/user.js"
@@ -46,7 +52,7 @@ start() {
       export __EGL_VENDOR_LIBRARY_FILENAMES=/run/opengl-driver/share/glvnd/egl_vendor.d/10_nvidia.json
     fi
     nohup firefox --headless --profile "$profile" --no-remote \
-      http://localhost:5199/remote.html >"$DIR/firefox.log" 2>&1 &
+      "http://localhost:$HPORT/remote.html?relay=$RPORT" >"$DIR/firefox.log" 2>&1 &
     echo $! >"$DIR/firefox.pid"
   fi
   for _ in $(seq 60); do curl -s $RELAY/status | grep -q 'connected: true' && break; sleep 1; done

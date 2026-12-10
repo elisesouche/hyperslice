@@ -29,7 +29,7 @@
 | `src/post.ts` | Temporal upsampling (accumulate + resolve) shaders |
 | `src/dynres.ts` | Dynamic resolution (frame-time driven, capped by the player's max) |
 | `src/input.ts`, `src/layout.ts` | Input; actions bound to letters per keyboard layout (QWERTY/AZERTY, L toggles) |
-| `src/hud.ts` | HUD, help text, slice compass |
+| `src/hud.ts` | On-screen UI: crosshair + one-line prompt by default; debug overlay (U: status line, time bar, help, slice compass) |
 | `src/main.ts` | Wiring and the frame loop |
 
 ## Game loop and time
@@ -84,7 +84,7 @@ World: floor y = 0 and ceiling `CEILING_Y` (`sdf.ts`) are analytic planes (no un
 skip the ceiling so the sun still lights the room. `TwistBox` prims rotate their XZ section with Y and/or
 W; their distance is scaled down by the twist's Lipschitz bound (`twistLipschitz`).
 
-## HUD slice compass
+## HUD slice compass (debug overlay, U)
 
 Top right. x = enemy's signed offset from your slice along your normal (±4), y = angle between their
 slice and yours (0° bottom, 90° top), centre band = body thickness. Grey dormant, pink/blue active,

@@ -57,16 +57,22 @@ tools/play.sh step hold=forward,kata secs=0.5 turn=20     # hold actions, mouse-
 tools/play.sh step aim=527,285 shoot=1     # centre screenshot pixel (x,y) on the crosshair, then fire
 tools/play.sh step secs=3 noshot=1         # stand still (time crawls at 3%)
 tools/play.sh reset seed=4 / size w=1280 h=720 / debug (true positions: cheating, for diagnosis)
+tools/play.sh ui / ui on=1 / ui on=0       # debug overlay (status line, time bar, compass) in screenshots
 tools/play.sh stop
 ```
 
 - Actions: `forward back left right kata ana tiltUp tiltDown` (layout-independent). Steps run at a fixed
   60 fps; game time only advances inside `step`, so thinking between commands is a free pause.
-- The text reply is what the HUD tells a player: time scale, your W / tilt, gun state, the compass
-  (each enemy's W offset, slice angle, distance, dormant/active/SEES YOU) and events (kills, enemy
-  shots, death). Find targets in the screenshot and aim with `aim=x,y`.
+- The text reply is what the debug HUD (U in game) shows, read from game state, always printed: time
+  scale, your W / tilt, gun state, the compass (each enemy's W offset, slice angle, distance,
+  dormant/active/SEES YOU) and events (kills, enemy shots, death). Find targets in the screenshot and
+  aim with `aim=x,y`. A player with the overlay hidden (the default) sees none of this.
 - Screenshots are 960×540 by default; each renders the last 10 frames of the step and then settles the
-  temporal accumulation (40 still frames), so they look like the player stopping at that moment.
+  temporal accumulation (40 still frames), so they look like the player stopping at that moment. Like the
+  game's default view they show only the world, the crosshair and a one-line death / win prompt;
+  `ui on=1` adds the debug overlay.
+- Second instance (e.g. a parallel agent): `HARNESS_PORT=5299 RELAY_PORT=5298 PLAY_DIR=/tmp/…`, set
+  for every command of that instance.
 - Editing harness files makes Vite reload the page, which resets the game.
 - Enemy randomness is seeded (`reset seed=N`), so a run can be replayed command for command.
 

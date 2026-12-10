@@ -56,6 +56,7 @@ function frame(now: number): void {
   const viewMoving = input.locked && game.state === 'playing' && game.timeScale > 0.1;
   if (dynres.update(rawDt, now / 1000, viewMoving)) renderer.setRenderScale(dynres.scale);
   if (input.consumeAction('help')) help.classList.toggle('hidden');
+  if (input.consumeAction('ui')) hud.toggle();
   if (input.consumeAction('layout')) input.layout.toggle();
 
   // Freeze everything while the pointer isn't captured (menu / alt-tab).

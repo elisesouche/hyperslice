@@ -6,6 +6,10 @@ import { BODY } from './sdf';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /**
+ * On-screen UI. By default the player sees only the world, the crosshair and (when not
+ * playing) a one-line prompt. The debug overlay — status line, time bar, slice compass,
+ * controls help, full-size menu / death / win screens — is toggled with the `ui` key (U).
+ *
  * Slice compass: where every enemy sits relative to *your* hyperplane.
  *   x axis — signed offset along your normal (kata −W … ana +W)
  *   y axis — angle between their slice and yours (bottom: aligned, top: 90°)
@@ -19,20 +23,31 @@ export class Hud {
   private ctx = this.compass.getContext('2d')!;
   private help = $<HTMLDivElement>('help');
   private helpVersion = -1; // forces the first render
+  /** Debug overlay shown? Hidden by default (CSS hides `.debug-ui` unless body has `ui-on`). */
+  visible = false;
+
+  setVisible(on: boolean): void {
+    this.visible = on;
+    document.body.classList.toggle('ui-on', on);
+  }
+
+  toggle(): void {
+    this.setVisible(!this.visible);
+  }
 
   update(game: Game, locked: boolean, renderScale: number, maxScale: number): void {
+    if (game.state === 'dead') this.show('SLICED', 'click to retry', 'sliced · click to retry');
+    else if (game.state === 'won') this.show('CLEARED', 'every slice is empty · click to play again', 'cleared · click to play again');
+    else if (!locked) this.show('HYPERSLICE', '4d prototype · click to play', 'click to play');
+    else this.message.style.display = 'none';
+
+    if (!this.visible) return;
     const p = game.player;
     const alive = game.enemies.filter((e) => e.alive).length;
     this.info.textContent =
       `w ${p.pos.w.toFixed(2)}   tilt ${game.tiltDegrees().toFixed(0)}°   ` +
       `enemies ${alive}/${game.enemies.length}   res ${Math.round(renderScale * 100)}% (max ${Math.round(maxScale * 100)}%)`;
     this.timeFill.style.width = `${(game.timeScale * 100).toFixed(1)}%`;
-
-    if (game.state === 'dead') this.show('SLICED', 'click to retry');
-    else if (game.state === 'won') this.show('CLEARED', 'every slice is empty · click to play again');
-    else if (!locked) this.show('HYPERSLICE', '4d prototype · click to play');
-    else this.message.style.display = 'none';
-
     this.drawCompass(game);
   }
 
@@ -46,14 +61,16 @@ export class Hud {
       `${k('kata')} / ${k('ana')} slide through W (kata / ana)`,
       `${k('tiltUp')} / ${k('tiltDown')} tilt your slice into W`,
       `time only moves when you do`,
-      `<b>-</b> / <b>+</b> max resolution · ${k('help')} hide help`,
+      `<b>-</b> / <b>+</b> max resolution · ${k('help')} hide help · ${k('ui')} hide all UI`,
       `${k('layout')} keyboard: <b>${layout.name.toUpperCase()}</b> (press to switch)`,
     ].join('<br />');
   }
 
-  private show(title: string, sub: string): void {
+  /** Full screen (title + subtitle) with the overlay on, one quiet line without it. */
+  private show(title: string, sub: string, short: string): void {
     this.message.style.display = 'flex';
-    this.message.innerHTML = `<h1>${title}</h1><p>${sub}</p>`;
+    const html = this.visible ? `<h1>${title}</h1><p>${sub}</p>` : `<p>${short}</p>`;
+    if (this.message.innerHTML !== html) this.message.innerHTML = html;
   }
 
   private drawCompass(game: Game): void {
