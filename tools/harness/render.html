@@ -27,6 +27,26 @@ try {
   p.pos.set(0,0,-4,0); shot('walk forward, w=0');
   p.pos.w = 2.6; shot('w=2.6');
   p.pos.w = 0; rotatePair(p.forward, p.normal, 0.6); shot('tilted 34deg');
+  game.reset(); { const p = game.player; p.pos.set(0.5,0,-1.5,0); p.pitch = 0.25; shot('twisted walls + ceiling, w=0');
+    p.pos.w = -3; shot('twisted walls + ceiling, w=-3'); }
+  // Most primitives any slice cuts (must stay <= MAX_PRIMS or some get dropped).
+  {
+    const { primExtentAlong } = await import('../../src/sdf.ts');
+    const { MAX_PRIMS } = await import('../../src/shader.ts');
+    const { Vector4 } = await import('three');
+    let worst = 0, worstAt = '';
+    for (let w = -6; w <= 6; w += 0.25) for (let a = 0; a < Math.PI; a += 0.1) for (let b = -0.8; b <= 0.8; b += 0.4) {
+      const N = new Vector4(Math.sin(a) * Math.cos(b), 0, Math.sin(a) * Math.sin(b), Math.cos(a)).normalize();
+      const eye = new Vector4(0, 1.6, 0, w);
+      let c = 0;
+      for (const prim of game.level.prims) {
+        const dist = prim.pos.clone().sub(eye).dot(N);
+        if (Math.abs(dist) <= primExtentAlong(prim, N.clone().applyMatrix4(prim.invRot))) c++;
+      }
+      if (c > worst) { worst = c; worstAt = `w=${w} a=${a.toFixed(1)} b=${b}`; }
+    }
+    log(`most prims in one slice: ${worst} (${worstAt}), MAX_PRIMS=${MAX_PRIMS}, total ${game.level.prims.length}`);
+  }
   // enemy with rotated slice right in front of us
   game.reset(); const e = game.enemies[0]; e.pos.set(0,0,-6,0); e.normal.set(0.6,0,0,0.8);
   // fire a bullet across

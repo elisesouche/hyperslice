@@ -25,8 +25,8 @@
 | `src/sdf.ts` | CPU distance functions, line of sight, slice culling helpers (`primExtentAlong`, `primBoundRadius`) |
 | `src/game.ts` | `Player`, `Enemy`, bullets, time scale, collisions, win/lose |
 | `src/shader.ts` | Raymarching fragment shader + uniform budget constants |
-| `src/render.ts` | Per-frame uniform upload, culling, accumulation + FXAA passes |
-| `src/post.ts` | Accumulation and FXAA shaders |
+| `src/render.ts` | Per-frame uniform upload, culling, temporal upsampling passes |
+| `src/post.ts` | Temporal upsampling (accumulate + resolve) shaders |
 | `src/dynres.ts` | Dynamic resolution (frame-time driven, capped by the player's max) |
 | `src/input.ts`, `src/layout.ts` | Input; actions bound to letters per keyboard layout (QWERTY/AZERTY, L toggles) |
 | `src/hud.ts` | HUD, help text, slice compass |
@@ -54,13 +54,35 @@ hyperplane contains the player. **Hunters** also align with the player's slice a
    - converts bullets to (slice xyz, W offset; sign = owner), culls far enemies.
    Enemies are still evaluated in 4D (`toWorld(x)`).
 2. **Raymarch** at `renderScale` × CSS resolution with a sub-pixel jitter, into a render target.
-3. **Accumulate**: while the view and scene are still (common: time is frozen when you don't move),
-   jittered frames average into a supersampled image (up to 16 frames, then a moving average). Any camera
-   change, fast time, or sudden scene change (bullet count, enemy jump/death) restarts it.
-4. **FXAA + bilinear upscale** to the canvas; FXAA fades out as accumulation converges.
+3. **Temporal upsampling + TAA** (`post.ts`): every frame is jittered, and its low-res samples are
+   splatted into a full-resolution float buffer (Gaussian weight by distance to each output pixel).
+   When the view is still, the history is the same pixel, so the image converges to sharp, antialiased
+   native resolution; old samples fade over ~32 frames. When the camera moves, time runs or the scene
+   changes, each pixel's 4D hit point (the raymarch writes the hit distance into alpha) is projected
+   into the previous frame's camera and the history read there. It is rejected if the point is not in
+   the previous slice (moving in W / rotating the slice) or falls off screen, clamped to the current
+   3×3 neighbourhood's colours (no ghosting of moving creatures) and capped in weight (~10% new frame).
+   Game-state changes, teleports and creatures jumping reset it. No FXAA. Without
+   `EXT_color_buffer_float`, all of this falls back to a plain bilinear upscale.
+   Both targets are clamped to `MAX_TEXTURE_SIZE` (2048 in hardened Firefox, see constraints.md).
+4. **Resolve** (divide by the weight sum) to the canvas.
 
-Shading cues: floor/world tinted by absolute W (`wHue`), W grid lines appear only when the slice is
-tilted, enemy halos pink (+W, "ana") / blue (−W, "kata"), enemy cut faces hatched.
+Look: flat cel shading. Terrain is near-black in three light bands, enemies white in two, distance
+fog goes to near-black. Bands blend over a narrow range so their boundaries are antialiased.
+Outlines come from the march itself, not a post-process: a "run" is a stretch of steps within 2 px of
+one surface; a run the ray leaves again passed a silhouette, and its closest approach (in pixels)
+gives an antialiased line. A run that ends by switching to another surface is a contact; its distance
+is measured exactly at the hit point (sampled minima came out dashed). Black ink for enemies, light
+lines for terrain. No ground grid.
+
+4D cues: sky tinted by absolute W (`wHue`; rarely visible now that there is a ceiling), W grid lines on
+the floor only when the slice is tilted, creatures near but not in your slice glow pink (+W, "ana") /
+blue (−W, "kata"), bullets glow too (the glows are deliberately smooth, not cel shaded); enemy cut faces
+hatched.
+
+World: floor y = 0 and ceiling `CEILING_Y` (`sdf.ts`) are analytic planes (no uniforms). Shadow rays
+skip the ceiling so the sun still lights the room. `TwistBox` prims rotate their XZ section with Y and/or
+W; their distance is scaled down by the twist's Lipschitz bound (`twistLipschitz`).
 
 ## HUD slice compass
 

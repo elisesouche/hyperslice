@@ -16,6 +16,8 @@ export const BODY = {
   thick: 0.15,
 };
 export const BULLET_R = 0.12;
+/** Height of the ceiling plane (the floor is y = 0). */
+export const CEILING_Y = 5;
 
 const q = new Vector4();
 const t = new Vector4();
@@ -24,6 +26,15 @@ export function primSDF(prim: Prim, p: Vector4): number {
   q.copy(p).sub(prim.pos).applyMatrix4(prim.invRot);
   const s = prim.size;
   switch (prim.type) {
+    case PrimType.TwistBox: {
+      const a = prim.twist[0] * q.y + prim.twist[1] * q.w;
+      const c = Math.cos(a), sn = Math.sin(a);
+      const x = c * q.x - sn * q.z, z = sn * q.x + c * q.z;
+      const dx = Math.abs(x) - s.x, dy = Math.abs(q.y) - s.y;
+      const dz = Math.abs(z) - s.z, dw = Math.abs(q.w) - s.w;
+      const outside = Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0), Math.max(dw, 0));
+      return (outside + Math.min(Math.max(dx, dy, dz, dw), 0)) * twistLipschitz(prim);
+    }
     case PrimType.HyperSphere:
       return q.length() - s.x;
     case PrimType.HyperBox: {
@@ -45,8 +56,19 @@ export function primSDF(prim: Prim, p: Vector4): number {
   }
 }
 
+/**
+ * The twist bends space, so the raw box distance overestimates by up to
+ * sqrt(1 + k^2 r^2) (k: twist rate, r: largest XZ radius). Scale it down to stay safe.
+ */
+export function twistLipschitz(prim: Prim): number {
+  const k2 = prim.twist[0] ** 2 + prim.twist[1] ** 2;
+  const r2 = prim.size.x ** 2 + prim.size.z ** 2;
+  return 1 / Math.sqrt(1 + k2 * r2);
+}
+
+/** Floor and ceiling planes plus every primitive (the planes are optional). */
 export function worldSDF(p: Vector4, prims: Prim[], includeFloor = true): number {
-  let d = includeFloor ? p.y : Infinity;
+  let d = includeFloor ? Math.min(p.y, CEILING_Y - p.y) : Infinity;
   for (const prim of prims) d = Math.min(d, primSDF(prim, p));
   return d;
 }
@@ -114,6 +136,8 @@ export function primExtentAlong(prim: Prim, nLocal: Vector4): number {
       return s.x * Math.hypot(n.x, n.z) + s.y * Math.hypot(n.y, n.w);
     case PrimType.Pillar:
       return s.x * Math.hypot(n.x, n.z, n.w) + s.y * Math.abs(n.y);
+    case PrimType.TwistBox: // any rotation of the XZ section
+      return Math.hypot(s.x, s.z) * Math.hypot(n.x, n.z) + s.y * Math.abs(n.y) + s.w * Math.abs(n.w);
   }
 }
 
@@ -124,6 +148,7 @@ export function primBoundRadius(prim: Prim): number {
     case PrimType.HyperSphere:
       return s.x;
     case PrimType.HyperBox:
+    case PrimType.TwistBox:
       return s.length();
     case PrimType.DuoCylinder:
     case PrimType.Pillar:

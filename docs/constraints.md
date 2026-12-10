@@ -15,6 +15,9 @@
 - **The GPU renderer string is generic** ("Intel(R) HD Graphics, or similar") — it says nothing about
   the actual GPU.
 - **Canvas read-backs are randomized**, so screenshots of WebGL output under RFP are noise.
+- **`MAX_TEXTURE_SIZE` = 2048 and `devicePixelRatio` = 2** (both spoofed). Any render target sized
+  from the canvas' device resolution can exceed 2048 and come out incomplete — the screen is then
+  simply black, with no error. `render.ts` clamps every target to the limit; `diag.html` checks it.
 
 ## Hybrid GPU laptop (NixOS, Wayland/niri)
 

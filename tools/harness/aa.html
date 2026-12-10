@@ -22,9 +22,13 @@ try {
     });
   };
   game.timeScale = 0.03;
-  r.render(game); await crop('moving: half-res + FXAA');
+  r.render(game); await crop('moving: half-res, bilinear upscale');
   for (let i = 0; i < 20; i++) r.render(game);
-  await crop('still: 16x accumulated');
+  await crop('still: 20 frames upsampled to full res');
+  // Strafe into the same final position over 30 frames with time running: temporal AA.
+  game.timeScale = 1;
+  for (let i = 0; i <= 30; i++) { game.player.pos.x = -3.9 + 0.03 * i; r.render(game); }
+  await crop('walking: 30 frames reprojected (TAA)');
   log('done');
 } catch (err) { log('ERR ' + err.stack); }
 </script></body></html>

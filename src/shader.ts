@@ -1,4 +1,4 @@
-import { BODY, BULLET_R } from './sdf';
+import { BODY, BULLET_R, CEILING_Y } from './sdf';
 
 /*
  * The renderer works in *slice coordinates*: a 3D point x = (right, up, forward)
@@ -10,7 +10,7 @@ import { BODY, BULLET_R } from './sdf';
  * Uniform budget: WebGL2 only guarantees 224 fragment uniform vectors (and hardened
  * Firefox reports exactly that), so keep UNIFORM_VECTORS below it.
  */
-export const MAX_PRIMS = 20;
+export const MAX_PRIMS = 22;
 export const MAX_ENEMIES = 8;
 export const MAX_BULLETS = 24;
 const SCALAR_UNIFORMS = 15;
@@ -52,7 +52,7 @@ uniform vec4 uPrimA1[MAX_PRIMS];
 uniform vec4 uPrimA2[MAX_PRIMS];
 uniform vec4 uPrimQ0[MAX_PRIMS];
 uniform vec4 uPrimSize[MAX_PRIMS];
-uniform vec4 uPrimColor[MAX_PRIMS]; // rgb, a = type
+uniform vec4 uPrimParam[MAX_PRIMS]; // TwistBox: x = twist per Y, y = twist per W, z = Lipschitz scale; w = type
 uniform vec4 uPrimBound[MAX_PRIMS]; // bounding sphere in slice coords: xyz centre, w radius
 
 // Enemies stay in 4D world space (few of them, their own hyperplanes).
@@ -70,9 +70,11 @@ const float HEAD_Y = ${f(BODY.headY)};
 const float HEAD_R = ${f(BODY.headR)};
 const float THICK = ${f(BODY.thick)};
 const float BULLET_R = ${f(BULLET_R)};
+const float CEILING_Y = ${f(CEILING_Y)};
 const vec4 UP = vec4(0.0, 1.0, 0.0, 0.0);
 
 const int ID_FLOOR = 0;
+const int ID_CEILING = 99; // still < ID_ENEMY: counts as terrain
 const int ID_ENEMY = 100;
 const int ID_BULLET = 200;
 
@@ -90,8 +92,16 @@ const vec3 KATA = vec3(0.25, 0.75, 1.0);  // -W side
 float primSDF(int i, vec3 x) {
   vec4 q = uPrimA0[i] * x.x + uPrimA1[i] * x.y + uPrimA2[i] * x.z + uPrimQ0[i];
   vec4 s = uPrimSize[i];
-  int t = int(uPrimColor[i].a + 0.5);
+  vec4 prm = uPrimParam[i];
+  int t = int(prm.w + 0.5);
   if (t == 0) return length(q) - s.x;
+  if (t == 4) {
+    float a = prm.x * q.y + prm.y * q.w;
+    float c = cos(a), sn = sin(a);
+    q.xz = vec2(c * q.x - sn * q.z, sn * q.x + c * q.z);
+    vec4 d = abs(q) - s;
+    return (length(max(d, 0.0)) + min(max(max(d.x, d.y), max(d.z, d.w)), 0.0)) * prm.z;
+  }
   if (t == 1) {
     vec4 d = abs(q) - s;
     return length(max(d, 0.0)) + min(max(max(d.x, d.y), max(d.z, d.w)), 0.0);
@@ -102,9 +112,12 @@ float primSDF(int i, vec3 x) {
   return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
 }
 
-float mapWorld(vec3 x, out int id) {
+// withCeiling = false for shadow rays: the sun shines in through the ceiling.
+float mapWorld(vec3 x, out int id, bool withCeiling) {
   float d = uCamPos.y + x.y; // floor at world y = 0
   id = ID_FLOOR;
+  float dc = CEILING_Y - uCamPos.y - x.y;
+  if (withCeiling && dc < d) { d = dc; id = ID_CEILING; }
   for (int i = 0; i < MAX_PRIMS; i++) {
     if (i >= uPrimCount) break;
     // The true distance is never less than the distance to the bounding sphere,
@@ -161,12 +174,37 @@ bool bulletIsPlayers(int i) { return uBullet[i].w >= 0.0; }
 
 float map(vec3 x) {
   int a; int b; int c;
-  return min(mapWorld(x, a), min(mapEnemies(toWorld(x), b), mapBullets(x, c)));
+  return min(mapWorld(x, a, true), min(mapEnemies(toWorld(x), b), mapBullets(x, c)));
 }
 
 float mapSolid(vec3 x) {
   int a; int b;
-  return min(mapWorld(x, a), mapEnemies(toWorld(x), b));
+  return min(mapWorld(x, a, false), mapEnemies(toWorld(x), b));
+}
+
+// Distance to one surface, by the id the march uses.
+float surfaceSDF(int sid, vec3 x) {
+  if (sid == ID_FLOOR) return uCamPos.y + x.y;
+  if (sid == ID_CEILING) return CEILING_Y - uCamPos.y - x.y;
+  if (sid >= ID_ENEMY) {
+    vec2 e = enemyParts(toWorld(x), sid - ID_ENEMY);
+    return max(e.x, e.y);
+  }
+  return primSDF(sid - 1, x);
+}
+
+// Distance between the camera ray segment uCamPos + s * rayEnd (s in 0..1) and the 4D segment
+// a + u * ab (u in 0..1): closest points of two segments (Ericson, Real-Time Collision Detection 5.1.9).
+float raySegmentDistance(vec4 rayEnd, vec4 a, vec4 ab) {
+  vec4 r = uCamPos - a;
+  float aa = dot(rayEnd, rayEnd), e = dot(ab, ab), f = dot(ab, r);
+  float c = dot(rayEnd, r), b = dot(rayEnd, ab);
+  float denom = aa * e - b * b;
+  float s = denom > 1e-6 ? clamp((b * f - c * e) / denom, 0.0, 1.0) : 0.0;
+  float u = (b * s + f) / e;
+  if (u < 0.0) { u = 0.0; s = clamp(-c / aa, 0.0, 1.0); }
+  else if (u > 1.0) { u = 1.0; s = clamp((b - c) / aa, 0.0, 1.0); }
+  return length(uCamPos + rayEnd * s - (a + ab * u));
 }
 
 // Tetrahedral gradient: 4 distance evaluations instead of 6.
@@ -180,25 +218,14 @@ vec3 calcNormal(vec3 x) {
 float softShadow(vec3 ro, vec3 rd) {
   float res = 1.0;
   float t = 0.05;
-  for (int i = 0; i < 28; i++) {
+  for (int i = 0; i < 24; i++) {
     float h = mapSolid(ro + rd * t);
     res = min(res, 10.0 * h / t);
-    if (res < 0.02) break;
+    if (res < 0.3) return 0.0; // only used through smoothstep(0.3, 0.7, ·): fully dark already
     t += clamp(h, 0.05, 0.6);
     if (t > 14.0) break;
   }
   return clamp(res, 0.0, 1.0);
-}
-
-float ambientOcclusion(vec3 x, vec3 n) {
-  float occ = 0.0;
-  float sca = 1.0;
-  for (int i = 1; i <= 3; i++) {
-    float h = 0.08 * float(i);
-    occ += (h - mapSolid(x + n * h)) * sca;
-    sca *= 0.7;
-  }
-  return clamp(1.0 - 3.5 * occ, 0.0, 1.0);
 }
 
 float gridLine(float v, float width) {
@@ -207,38 +234,87 @@ float gridLine(float v, float width) {
   return 1.0 - smoothstep(width, width + fw * 1.5, g);
 }
 
+// --- Cel palette (linear RGB; gamma is applied at the end) ---
+// Terrain is near-black in three flat bands, enemies are white in two, the sky is flat grey.
+const vec3 SKY = vec3(0.42, 0.42, 0.44);
+const vec3 FOG = vec3(0.018, 0.018, 0.022);   // distance fog: keeps far terrain dark
+const vec3 TERRAIN_SHADOW = vec3(0.0015, 0.0015, 0.002);
+const vec3 TERRAIN_MID = vec3(0.005, 0.005, 0.006);
+const vec3 TERRAIN_LIT = vec3(0.011, 0.011, 0.013);
+const vec3 TERRAIN_EDGE = vec3(0.09, 0.09, 0.10);   // silhouette/crease lines on terrain
+const vec3 ENEMY_LIT = vec3(1.0);
+const vec3 ENEMY_SHADOW = vec3(0.70, 0.70, 0.73);
+const vec3 INK = vec3(0.0);                          // outlines around enemies
+const vec3 PLAYER_BULLET = vec3(0.55, 1.0, 1.0);
+const vec3 ENEMY_BULLET = vec3(1.0, 0.45, 0.08);
+
+// Light quantised into flat bands, with a narrow blend at each step so the band
+// boundaries come out antialiased instead of stair-stepped.
+vec3 bands3(float l, vec3 lo, vec3 mid, vec3 hi) {
+  return mix(mix(lo, mid, smoothstep(0.06, 0.10, l)), hi, smoothstep(0.42, 0.48, l));
+}
+vec3 bands2(float l, vec3 lo, vec3 hi) { return mix(lo, hi, smoothstep(0.42, 0.48, l)); }
+
 vec3 sky(vec3 rd) {
-  vec3 base = mix(vec3(0.93, 0.91, 0.88), vec3(0.62, 0.66, 0.74), smoothstep(-0.05, 0.6, rd.y));
-  return mix(base, wHue(uCamPos.w), 0.12);
+  // Flat, with a faint tint from the absolute W coordinate as a "where am I in W" cue.
+  return mix(SKY, SKY * wHue(uCamPos.w) * 1.4, 0.15);
 }
 
 void main() {
   vec2 uv = ((gl_FragCoord.xy + uJitter) * 2.0 - uRes) / uRes.y;
   vec3 rd = normalize(uCamF3 * 1.5 + vec3(1.0, 0.0, 0.0) * uv.x + uCamU3 * uv.y);
+  float px = 2.0 / (1.5 * uRes.y); // angular size of a pixel: one pixel at distance t is px * t
 
   float t = 0.0;
   int id = -1;
   bool hit = false;
-  float minE = 1e9; int minEi = -1;
-  float minB = 1e9; int minBi = -1;
+  // Outlines: a "run" is a stretch of the march that stays within 2 px of one surface.
+  // A run the ray leaves again (or that switches to another surface) passed a silhouette;
+  // its closest approach in pixels gives an antialiased line. The run still going when the
+  // ray hits is just the approach to the surface it hits, so it does not count.
+  bool inRun = false; int runId = -1; float runMin = 1e9;
+  float edgePx = 1e9; int edgeId = -1; int contactId = -2;
 
   for (int s = 0; s < 110; s++) {
     vec3 x = rd * t;
     int wid; int eid; int bid;
-    float dw = mapWorld(x, wid);
+    float dw = mapWorld(x, wid, true);
     float de = mapEnemies(toWorld(x), eid);
     float db = mapBullets(x, bid);
-    if (de < minE) { minE = de; minEi = eid; }
-    if (db < minB) { minB = db; minBi = bid; }
-    float d = dw; id = wid;
-    if (de < d) { d = de; id = ID_ENEMY + eid; }
+    float ds = dw; int sid = wid;
+    if (de < ds) { ds = de; sid = ID_ENEMY + eid; }
+    float r = ds / (px * max(t, 0.05));
+    bool near = r < 2.0;
+    if (inRun && (!near || sid != runId)) {
+      // Switching surface while still grazing = a contact (where two surfaces meet).
+      // Its sampled minimum is noisy (dashed lines), so it is measured exactly at the hit.
+      if (near) contactId = runId;
+      else if (runMin < edgePx) { edgePx = runMin; edgeId = runId; }
+      inRun = false;
+    }
+    if (near) {
+      if (!inRun) { inRun = true; runId = sid; runMin = r; }
+      runMin = min(runMin, r);
+    }
+    float d = ds; id = sid;
     if (db < d) { d = db; id = ID_BULLET + bid; }
     if (d < 0.0008 * t + 0.0008) { hit = true; break; }
-    t += d * 0.92;
+    t += d * (near ? 0.6 : 0.92); // finer steps while grazing, to find the closest approach
     if (t > 90.0) break;
+  }
+  if (!hit) {
+    id = -1;
+    if (inRun && runMin < edgePx) { edgePx = runMin; edgeId = runId; }
+  } else if (contactId != -2 && contactId != id) {
+    float rc = surfaceSDF(contactId, rd * t) / (px * t);
+    if (rc < edgePx) { edgePx = rc; edgeId = contactId; }
   }
 
   vec3 col = sky(rd);
+  bool isEnemy = hit && id >= ID_ENEMY && id < ID_BULLET;
+  bool isTerrain = hit && id < ID_ENEMY;
+  float fog = hit ? 1.0 - exp(-0.0002 * t * t) : 1.0;
+  float inner = 0.0; // inner half of an enemy's outline (rim), see below
 
   if (hit) {
     vec3 x = rd * t;
@@ -246,73 +322,83 @@ void main() {
     vec3 n = calcNormal(x);
     vec3 L = uLight3;
     float dif = clamp(dot(n, L), 0.0, 1.0);
-    float sh = dif > 0.0 ? softShadow(x + n * 0.01, L) : 0.0;
-    float ao = ambientOcclusion(x, n);
-    float fre = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 3.0);
+    float sh = dif > 0.0 ? smoothstep(0.3, 0.7, softShadow(x + n * 0.01, L)) : 0.0;
+    float l = dif * sh;
 
-    vec3 alb;
-    vec3 emit = vec3(0.0);
-
-    if (id == ID_FLOOR) {
-      alb = mix(vec3(0.82, 0.8, 0.76), wHue(p.w), 0.18);
-      float g = max(gridLine(p.x, 0.012), gridLine(p.z, 0.012));
-      alb *= 1.0 - 0.25 * g;
-      // W grid lines only show up when your slice is tilted: a direct cue for rotation.
-      float tilt = length(uSliceN.xyz); // 0 when your slice is untilted
-      float gw = gridLine(p.w, 0.02) * smoothstep(0.03, 0.2, tilt);
-      alb = mix(alb, wHue(p.w + 4.5) * 0.9, gw * 0.85);
+    if (isTerrain) {
+      col = bands3(l, TERRAIN_SHADOW, TERRAIN_MID, TERRAIN_LIT);
+      if (id == ID_FLOOR) {
+        // No ground grid, except W lines that only appear when your slice is tilted:
+        // a direct cue for rotation.
+        float tilt = length(uSliceN.xyz); // 0 when your slice is untilted
+        float gw = gridLine(p.w, 0.02) * smoothstep(0.03, 0.2, tilt);
+        col = mix(col, wHue(p.w + 4.5) * 0.35, gw);
+      }
     } else if (id >= ID_BULLET) {
-      int bi = id - ID_BULLET;
-      alb = vec3(0.0);
-      emit = bulletIsPlayers(bi) ? vec3(0.7, 1.0, 1.0) * 2.0 : vec3(1.0, 0.55, 0.12) * 2.5;
-    } else if (id >= ID_ENEMY) {
+      col = bulletIsPlayers(id - ID_BULLET) ? PLAYER_BULLET : ENEMY_BULLET;
+    } else {
       int ei = id - ID_ENEMY;
       vec2 e = enemyParts(p, ei);
-      float side = dot(uEnemyPos[ei] - uCamPos, uSliceN);
-      vec3 sideCol = side >= 0.0 ? ANA : KATA;
-      alb = vec3(0.07, 0.06, 0.1);
-      emit = vec3(0.55, 0.3, 1.0) * fre * 1.2;
+      col = bands2(l, ENEMY_SHADOW, ENEMY_LIT);
       // We are looking at the slab face: a cross-section of a creature whose
-      // slice is rotated relative to ours. Make the cut glow and hatch it.
+      // slice is rotated relative to ours. Flat side colour, hatched.
       if (e.y > e.x - 0.002) {
+        float side = dot(uEnemyPos[ei] - uCamPos, uSliceN);
+        vec3 sideCol = side >= 0.0 ? ANA : KATA;
         vec4 rel = p - uEnemyPos[ei];
         float hatch = step(0.5, fract(dot(rel, uSliceR + uSliceF) * 6.0 + uTime * 0.5));
-        emit = sideCol * (0.6 + 0.4 * hatch);
+        col = mix(sideCol, ENEMY_LIT, 0.35 * hatch);
+      } else {
+        // Inner rim: on a round body of radius R, a hit whose normal makes cos = c with the
+        // view lies ~R c^2 / 2 inside the silhouette. Ink the first pixel of that, so the
+        // outline straddles the edge and the white/black boundary is antialiased.
+        float c = clamp(dot(n, -rd), 0.0, 1.0);
+        float insidePx = BODY_R * uEnemyState[ei].y * c * c * 0.5 / (px * t);
+        inner = 1.0 - smoothstep(0.3, 1.1, insidePx);
       }
-      emit += vec3(1.0) * uEnemyState[ei].x * 2.0;
-      if (uEnemyState[ei].z > 0.5) emit += vec3(1.0, 0.4, 0.1) * 0.25 * (0.5 + 0.5 * sin(uTime * 12.0));
-    } else {
-      int pi = id - 1;
-      alb = uPrimColor[pi].rgb * mix(vec3(1.0), wHue(p.w), 0.3);
+      if (uEnemyState[ei].z > 0.5 && sin(uTime * 12.0) > 0.0) col = mix(col, vec3(1.0, 0.4, 0.1), 0.45);
+      col = mix(col, vec3(1.0), clamp(uEnemyState[ei].x, 0.0, 1.0));
     }
-
-    vec3 lin = vec3(0.0);
-    lin += dif * sh * vec3(1.15, 1.05, 0.95);
-    lin += (0.35 + 0.15 * n.y) * ao * vec3(0.75, 0.82, 0.95);
-    lin += fre * 0.12 * ao;
-    col = alb * lin + emit;
-    col = mix(col, sky(rd), 1.0 - exp(-0.0006 * t * t));
+    col = mix(col, FOG, fog);
   }
 
-  // Halos for creatures and bullets near — but not in — our slice.
-  if (minEi >= 0) {
-    float side = dot(uEnemyPos[minEi] - uCamPos, uSliceN);
-    vec3 sideCol = side >= 0.0 ? ANA : KATA;
-    float glow = exp(-max(minE, 0.0) * 2.2) * (hit && id == ID_ENEMY + minEi ? 0.15 : 0.55);
-    col += sideCol * glow * uEnemyState[minEi].y;
+  // Outlines: black ink for anything involving an enemy, light lines for terrain.
+  float line = 1.0 - smoothstep(0.6, 1.4, edgePx);
+  bool inkLine = isEnemy || (edgeId >= ID_ENEMY && edgeId < ID_BULLET);
+  if (inkLine) col = mix(col, INK, line);
+  else if (!(hit && id >= ID_BULLET)) col = mix(col, mix(TERRAIN_EDGE, FOG, fog * 0.5), line);
+  col = mix(col, INK, inner);
+
+  // Glows (deliberately not cel shaded): creatures and bullets near — but not in — our
+  // slice light up the space around them, pink (+W, "ana") / blue (−W, "kata").
+  // Computed analytically from the exact closest approach of the visible part of the ray
+  // (0..t) — taking the minimum over march steps instead drew contour bands.
+  float tVis = hit ? t : 90.0;
+  vec4 rayEnd = toWorld(rd * tVis) - uCamPos;
+  for (int i = 0; i < MAX_ENEMIES; i++) {
+    if (i >= uEnemyCount) break;
+    float sc = uEnemyState[i].y;
+    vec4 a = uEnemyPos[i] + UP * SEG_A;
+    float dist = raySegmentDistance(rayEnd, a, UP * (HEAD_Y - SEG_A)) - BODY_R * sc;
+    float side = dot(uEnemyPos[i] - uCamPos, uSliceN);
+    float glow = exp(-max(dist, 0.0) * 2.2) * (hit && id == ID_ENEMY + i ? 0.15 : 0.55);
+    col += (side >= 0.0 ? ANA : KATA) * glow * sc;
   }
-  if (minBi >= 0) {
-    vec3 bc = bulletIsPlayers(minBi) ? vec3(0.6, 1.0, 1.0) : vec3(1.0, 0.5, 0.1);
-    col += bc * exp(-max(minB, 0.0) * 3.0) * 0.9;
+  for (int i = 0; i < MAX_BULLETS; i++) {
+    if (i >= uBulletCount) break;
+    vec4 b = uBullet[i];
+    float s = clamp(dot(b.xyz, rd), 0.0, tVis);
+    float dist = length(vec4(rd * s - b.xyz, b.w)) - BULLET_R;
+    col += (bulletIsPlayers(i) ? PLAYER_BULLET : ENEMY_BULLET) * exp(-max(dist, 0.0) * 3.0) * 0.9;
   }
 
-  // Frozen time: slight vignette + desaturation.
+  // Frozen time: slight desaturation.
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(col, vec3(lum), uSlow * 0.25);
-  col *= 1.0 - uSlow * 0.35 * smoothstep(0.6, 1.8, length(uv));
 
   col = mix(col, vec3(0.35, 0.02, 0.05), uDeath * 0.7);
 
-  gl_FragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(0.4545)), 1.0);
+  // Alpha carries the hit distance (for reprojection in the accumulation pass; needs a float target).
+  gl_FragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(0.4545)), hit ? t : 1000.0);
 }
 `;
