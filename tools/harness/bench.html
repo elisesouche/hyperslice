@@ -1,0 +1,24 @@
+<!doctype html><html><body style="background:#fff;font:16px monospace"><pre id=log></pre><canvas id=c style="display:none"></canvas>
+<script type=module>
+import { Game } from '../../src/game.ts';
+import { SliceRenderer } from '../../src/render.ts';
+const log = (s) => document.getElementById('log').textContent += s + '\n';
+try {
+  const canvas = document.getElementById('c');
+  const game = new Game(); const r = new SliceRenderer(canvas);
+  r.renderer.setPixelRatio(1);
+  const gl = r.renderer.getContext(); const px = new Uint8Array(4);
+  game.timeScale = 1; // "moving": no accumulation shortcut
+  const views = [['spawn', () => { game.reset(); }], ['mid-room w=2.6', () => { game.reset(); game.player.pos.set(0,0,-4,2.6); }]];
+  for (const scale of [0.5, 0.75, 1.0]) {
+    r.renderScale = scale; r.resize(1920, 1080);
+    for (const [name, setup] of views) {
+      setup(); r.render(game); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
+      const t0 = performance.now();
+      for (let i = 0; i < 15; i++) { game.player.pitch = (i % 2) * 1e-3; r.render(game); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px); }
+      log('1080p scale ' + scale + ' ' + name + ': ' + ((performance.now() - t0) / 15).toFixed(1) + ' ms');
+    }
+  }
+  log('done');
+} catch (err) { log('ERR ' + err.stack); }
+</script></body></html>

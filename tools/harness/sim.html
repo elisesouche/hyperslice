@@ -1,0 +1,37 @@
+<!doctype html><html><body style="background:#fff;font:13px monospace"><pre id=log></pre>
+<script type=module>
+import { Game } from '../../src/game.ts';
+import { sliceAngle } from '../../src/math4d.ts';
+const out = []; const log = (s) => out.push(s);
+try {
+  // 1) Player stands still at full time speed; watch the AI.
+  const g = new Game(); const sim = (dt) => g['simulate'](dt);
+  let fired = 0; const origPush = g.bullets.push;
+  for (let step = 0; step <= 600; step++) {
+    const before = g.bullets.length; sim(1/60); if (g.bullets.length > before) fired += g.bullets.length - before;
+    if (step % 120 === 0) {
+      log('t=' + (step/60).toFixed(1) + 's state=' + g.state + ' bulletsFired=' + fired);
+      g.enemies.forEach((e,i) => log('  #' + i + ' ' + e.kind + ' active=' + e.active + ' sees=' + e.seesPlayer +
+        ' sliceOff=' + g.sliceOffset(e.pos).toFixed(2) + ' angle=' + (sliceAngle(e.normal, g.player.normal)*57.3).toFixed(0) +
+        'deg dist=' + Math.hypot(e.pos.x-g.player.pos.x, e.pos.z-g.player.pos.z, e.pos.w-g.player.pos.w).toFixed(1)));
+    }
+    if (g.state === 'dead') { log('PLAYER KILLED at t=' + (step/60).toFixed(2)); break; }
+  }
+  // 2) Player shoots an enemy standing in its slice.
+  const g2 = new Game(); const e0 = g2.enemies[0]; e0.pos.set(0,0,-5,0); e0.normal.set(0,0,0,1);
+  g2.enemies.slice(1).forEach(e => e.alive = false);
+  g2['firePlayer'](); for (let i=0;i<60;i++) g2['simulate'](1/60);
+  log('shoot aligned enemy -> alive=' + e0.alive);
+  // 3) Same but enemy offset 1.0 in W: shot must pass through.
+  const g3 = new Game(); const e1 = g3.enemies[0]; e1.pos.set(0,0,-5,1.0); e1.normal.set(0,0,0,1); e1.active=false;
+  g3.enemies.slice(1).forEach(e => e.alive = false);
+  g3['firePlayer'](); for (let i=0;i<10;i++) g3['simulate'](1/60);
+  log('shoot enemy offset 1.0 in W -> alive=' + e1.alive + ' (expected true)');
+  // 4) Enemy rotated 60deg at same w: cross-section still in our slice -> hittable.
+  const g4 = new Game(); const e2 = g4.enemies[0]; e2.pos.set(0,0,-5,0); e2.normal.set(0.87,0,0,0.5); e2.active=false;
+  g4.enemies.slice(1).forEach(e => e.alive = false);
+  g4['firePlayer'](); for (let i=0;i<10;i++) g4['simulate'](1/60);
+  log('shoot enemy rotated 60deg -> alive=' + e2.alive + ' (expected false)');
+} catch (err) { log('ERR ' + err.stack); }
+document.getElementById('log').textContent = out.join('\n');
+</script></body></html>

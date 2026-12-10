@@ -1,0 +1,45 @@
+<!doctype html><html><head><meta charset=utf-8></head>
+<body style="margin:0;background:#222;color:#fff;font:14px monospace">
+<div id=out style="display:grid;grid-template-columns:1fr 1fr;gap:4px"></div><pre id=log></pre>
+<canvas id=c style="display:none"></canvas>
+<script type=module>
+import { Game } from '../../src/game.ts';
+import { SliceRenderer } from '../../src/render.ts';
+import { rotatePair } from '../../src/math4d.ts';
+const log = (s) => document.getElementById('log').textContent += s + '\n';
+try {
+  const canvas = document.getElementById('c');
+  const game = new Game();
+  const r = new SliceRenderer(canvas);
+  r.renderer.debug.onShaderError = (gl, prog, vs, fs) => log('SHADER ERROR\n' + gl.getShaderInfoLog(fs) + gl.getProgramInfoLog(prog));
+  { const gl0 = r.renderer.getContext(); log("MAX_FRAGMENT_UNIFORM_VECTORS=" + gl0.getParameter(gl0.MAX_FRAGMENT_UNIFORM_VECTORS)); }
+  r.renderScale = 1; r.resize(640, 360);
+  const shot = (label) => {
+    const t0 = performance.now();
+    r.render(game); r.renderer.getContext().finish();
+    const img = new Image(); img.src = canvas.toDataURL(); img.style.width='100%';
+    const d = document.createElement('div'); d.append(label + ' (' + (performance.now()-t0).toFixed(0) + 'ms)', img);
+    document.getElementById('out').append(d);
+  };
+  const p = game.player;
+  game.timeScale = 1;
+  shot('spawn w=0');
+  p.pos.set(0,0,-4,0); shot('walk forward, w=0');
+  p.pos.w = 2.6; shot('w=2.6');
+  p.pos.w = 0; rotatePair(p.forward, p.normal, 0.6); shot('tilted 34deg');
+  // enemy with rotated slice right in front of us
+  game.reset(); const e = game.enemies[0]; e.pos.set(0,0,-6,0); e.normal.set(0.6,0,0,0.8);
+  // fire a bullet across
+  game.bullets.push({pos: game.player.eye().clone().set(1, 1.5, -6, -0.05), vel: game.player.forward.clone(), owner:'enemy', life:5});
+  shot('enemy w/ rotated slice + bullet');
+  e.normal.set(0,0,0,1); e.pos.w = 0.5; shot('enemy offset 0.5 in w (glow)');
+  e.normal.set(0.87,0,0,0.5); e.pos.w = 0; shot("enemy slice rotated 60deg (shard)");
+  const gl = r.renderer.getContext();
+  for (const [w,h] of [[640,360],[960,540]]) {
+    r.resize(w,h); r.render(game); gl.finish();
+    const t0 = performance.now(); for (let i=0;i<20;i++){ r.render(game); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4)); }
+    log(`bench ${w}x${h}: ${((performance.now()-t0)/20).toFixed(1)} ms/frame`);
+  }
+  log("done");
+} catch (err) { log('ERR ' + err.stack); }
+</script></body></html>

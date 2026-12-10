@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>hyperslice — 4d prototype</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #111; }
+      body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #fff; }
+      #view {
+        position: fixed; inset: 0; width: 100vw; height: 100vh;
+        cursor: crosshair;
+      }
+      .hud { position: fixed; pointer-events: none; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+      #crosshair {
+        left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+        border-radius: 50%; border: 1.5px solid rgba(255,255,255,.85); box-shadow: 0 0 3px rgba(0,0,0,.5);
+      }
+      #info { left: 16px; top: 14px; font-size: 13px; letter-spacing: .04em; }
+      #time { left: 16px; top: 36px; width: 180px; height: 5px; background: rgba(0,0,0,.35); border-radius: 3px; overflow: hidden; }
+      #time-fill { height: 100%; width: 0; background: linear-gradient(90deg, #7cf, #f6a); }
+      #compass { right: 16px; top: 14px; border-radius: 6px; }
+      #help {
+        left: 16px; bottom: 14px; font-size: 12px; line-height: 1.55; opacity: .85;
+        background: rgba(20,18,28,.45); padding: 8px 12px; border-radius: 6px;
+      }
+      #help.hidden { display: none; }
+      #help b { color: #fd9; font-weight: normal; }
+      #message {
+        inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: rgba(10,8,16,.35);
+      }
+      #message h1 { margin: 0; font-size: 56px; letter-spacing: .3em; font-weight: 700; }
+      #fatal { display: none; left: 16px; right: 16px; top: 60px; max-height: 70vh; overflow: auto; background: rgba(60,0,10,.9); padding: 12px; font-size: 12px; white-space: pre-wrap; z-index: 10; }
+      #message p { margin: 10px 0 0; font-size: 14px; opacity: .85; letter-spacing: .1em; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="crosshair" class="hud"></div>
+    <div id="info" class="hud"></div>
+    <div id="time" class="hud"><div id="time-fill"></div></div>
+    <canvas id="compass" class="hud" width="220" height="150"></canvas>
+    <div id="help" class="hud"></div>
+    <div id="message" class="hud"></div>
+    <pre id="fatal" class="hud"></pre>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
