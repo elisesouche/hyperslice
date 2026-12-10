@@ -29,7 +29,7 @@
 | `src/post.ts` | Temporal upsampling (accumulate + resolve) shaders |
 | `src/dynres.ts` | Dynamic resolution (frame-time driven, capped by the player's max) |
 | `src/input.ts`, `src/layout.ts` | Input; actions bound to letters per keyboard layout (QWERTY/AZERTY, L toggles) |
-| `src/hud.ts` | On-screen UI: crosshair + one-line prompt by default; debug overlay (U: status line, time bar, help, slice compass) |
+| `src/hud.ts` | On-screen UI: crosshair + menu / death / win screen by default; debug overlay (U: status line, time bar, help, slice compass) |
 | `src/main.ts` | Wiring and the frame loop |
 
 ## Game loop and time

@@ -34,7 +34,7 @@ npm run dev          # http://localhost:5173
 - `src/layout.ts` — controls are bound to letters per layout (hardened Firefox spoofs physical key codes).
 - `src/sdf.ts` — CPU mirror of the shader's distance functions (collision, hits, line of sight). Keep in sync.
 - `src/game.ts` — player, enemy AI, bullets, time scale.
-- `src/hud.ts` — on-screen UI: by default only a crosshair and a one-line click-to-play / retry prompt; the debug overlay (U) adds the status line, time bar, help and the slice compass (x: offset in W from your slice, y: angle between slices).
+- `src/hud.ts` — on-screen UI: by default only a crosshair and the menu / death / win screen; the debug overlay (U) adds the status line, time bar, help and the slice compass (x: offset in W from your slice, y: angle between slices).
 
 Every creature is a 3D body in its own hyperplane, thickened by `BODY.thick` along its normal.
 Seeing / hitting something requires its body to intersect your slice:

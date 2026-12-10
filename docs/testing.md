@@ -69,7 +69,7 @@ tools/play.sh stop
   aim with `aim=x,y`. A player with the overlay hidden (the default) sees none of this.
 - Screenshots are 960×540 by default; each renders the last 10 frames of the step and then settles the
   temporal accumulation (40 still frames), so they look like the player stopping at that moment. Like the
-  game's default view they show only the world, the crosshair and a one-line death / win prompt;
+  game's default view they show only the world, the crosshair and the death / win screen;
   `ui on=1` adds the debug overlay.
 - Second instance (e.g. a parallel agent): `HARNESS_PORT=5299 RELAY_PORT=5298 PLAY_DIR=/tmp/…`, set
   for every command of that instance.

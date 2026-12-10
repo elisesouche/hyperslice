@@ -7,8 +7,8 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 /**
  * On-screen UI. By default the player sees only the world, the crosshair and (when not
- * playing) a one-line prompt. The debug overlay — status line, time bar, slice compass,
- * controls help, full-size menu / death / win screens — is toggled with the `ui` key (U).
+ * playing) the full menu / death / win screen. The debug overlay — status line, time bar,
+ * slice compass, controls help — is toggled with the `ui` key (U).
  *
  * Slice compass: where every enemy sits relative to *your* hyperplane.
  *   x axis — signed offset along your normal (kata −W … ana +W)
@@ -36,9 +36,9 @@ export class Hud {
   }
 
   update(game: Game, locked: boolean, renderScale: number, maxScale: number): void {
-    if (game.state === 'dead') this.show('SLICED', 'click to retry', 'sliced · click to retry');
-    else if (game.state === 'won') this.show('CLEARED', 'every slice is empty · click to play again', 'cleared · click to play again');
-    else if (!locked) this.show('HYPERSLICE', '4d prototype · click to play', 'click to play');
+    if (game.state === 'dead') this.show('SLICED', 'click to retry');
+    else if (game.state === 'won') this.show('CLEARED', 'every slice is empty · click to play again');
+    else if (!locked) this.show('HYPERSLICE', '4d prototype · click to play');
     else this.message.style.display = 'none';
 
     if (!this.visible) return;
@@ -66,10 +66,10 @@ export class Hud {
     ].join('<br />');
   }
 
-  /** Full screen (title + subtitle) with the overlay on, one quiet line without it. */
-  private show(title: string, sub: string, short: string): void {
+  /** Menu / death / win screen: title + subtitle on a dimmed view. */
+  private show(title: string, sub: string): void {
     this.message.style.display = 'flex';
-    const html = this.visible ? `<h1>${title}</h1><p>${sub}</p>` : `<p>${short}</p>`;
+    const html = `<h1>${title}</h1><p>${sub}</p>`;
     if (this.message.innerHTML !== html) this.message.innerHTML = html;
   }
 
