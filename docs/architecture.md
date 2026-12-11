@@ -99,8 +99,13 @@ lines for terrain. No ground grid. The last 8-bit write is dithered (`DITHER_GLS
 resolve pass, or in the march shader when there are no float targets), else dark tinted gradients band.
 
 4D cues: terrain (faces and edge lines) and sky tinted by the absolute W of each point (`wHue`: grey at
-w = 0, green kata, amber ana, full strength at |w| = 4; not pink/blue, which mean ana/kata relative to
-you): a tilted slice shows as a colour gradient (this replaced W grid lines on the floor), creatures near but not in your slice glow pink (+W, "ana") /
+w = 0, green kata, amber ana, half strength at |w| = 1; not pink/blue, which mean ana/kata relative to
+you) as a smooth gradient, so a tilted slice shows as a colour gradient (this replaced W grid lines on
+the floor). Cel bands of W were tried (Dec 2026) and rejected: the user wants a smooth gradient. Two
+things made the gradient stripe before and must stay fixed: the W is read on the surface (hit point
+projected along the normal), not at the march's stopping point, whose shortfall jumps with the step count
+(contour stripes, worst at grazing angles); and the ramp `w²/(w²+1)` has no crease (the old
+`pow(|w|/4, 0.7)` with a clamp drew lines at w = 0 and |w| = 4). Creatures near but not in your slice glow pink (+W, "ana") /
 blue (−W, "kata"), bullets glow along a tapered trail that shows direction and speed even with time frozen; trails are visual
 only, never in a distance function, so they can't be hit and don't block sight (the glows are deliberately smooth, not cel shaded); enemy cut faces
 hatched.

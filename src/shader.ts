@@ -124,13 +124,16 @@ vec4 toWorld(vec3 x) {
 
 ${DITHER_GLSL}
 // Absolute-W colour ramp ("where am I in W"): terrain and sky are tinted by it.
-// Grey at w = 0, green going kata, amber going ana, stronger with distance (full at |w| = 4).
+// Grey at w = 0, green going kata, amber going ana, stronger with distance (half at |w| = 1, ~95% at 4).
 // Deliberately not pink/blue: those mean ana/kata *relative to you* (glows, cut faces).
-// A tilted slice shows up as a colour gradient.
+// A smooth gradient, not cel bands: a tilted slice shows up as a colour gradient across the floor.
+// The ramp has no crease anywhere (a = w² / (w² + 1): flat at w = 0, no clamp); the old pow / clamp
+// ramp had creases at w = 0 and |w| = 4 that read as lines. The W fed to it must be exact too
+// (see the terrain shading in main), or it shows contour stripes.
 const vec3 W_KATA_TINT = vec3(0.25, 1.25, 0.45);
 const vec3 W_ANA_TINT = vec3(1.45, 0.75, 0.12);
 vec3 wHue(float w) {
-  float a = pow(clamp(abs(w) / 4.0, 0.0, 1.0), 0.7);
+  float a = w * w / (w * w + 1.0);
   return mix(vec3(0.9), w < 0.0 ? W_KATA_TINT : W_ANA_TINT, a);
 }
 const vec3 ANA = vec3(1.0, 0.35, 0.65);   // +W side
@@ -549,7 +552,12 @@ void main() {
 
     if (isTerrain) {
       // Tinted by the world W of the point: the colour tells where in W a surface is.
-      wTint = mix(vec3(1.0), wHue(p.w), TERRAIN_TINT) * TERRAIN_TINT_GAIN;
+      // W is read on the surface itself: the march stops short of it by up to 2 px (much further
+      // along the ray at grazing angles, where it can run out of steps), by an amount that jumps
+      // with the step count, so the raw hit point gave the gradient contour stripes.
+      // One projection step along the normal lands on the surface (exact for planes and boxes).
+      float wSurf = toWorld(x - n * surfaceSDF(id, x)).w;
+      wTint = mix(vec3(1.0), wHue(wSurf), TERRAIN_TINT) * TERRAIN_TINT_GAIN;
       col = bands2(l, TERRAIN_SHADE, TERRAIN_LIT) * wTint;
     } else if (id >= ID_BULLET) {
       col = bulletIsPlayers(id - ID_BULLET) ? PLAYER_BULLET : ENEMY_BULLET;
