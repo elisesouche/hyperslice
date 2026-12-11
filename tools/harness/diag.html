@@ -19,7 +19,7 @@ try {
   log('upsample path: ' + r['upsample']);
   log('MAX_FRAGMENT_UNIFORM_VECTORS=' + gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) + ' MAX_UNIFORM_BLOCK_SIZE=' + gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) + ' MAX_FRAGMENT_UNIFORM_BLOCKS=' + gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_BLOCKS));
   log('MAX_TEXTURE_SIZE=' + gl.getParameter(gl.MAX_TEXTURE_SIZE) + ' MAX_RENDERBUFFER_SIZE=' + gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) + ' devicePixelRatio=' + devicePixelRatio);
-  r.renderScale = 0.5; r.resize(640, 360);
+  r.resize(640, 360);
   const mean = () => {
     const px = new Uint8Array(640 * 360 * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

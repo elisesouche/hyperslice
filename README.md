@@ -22,7 +22,6 @@ npm run dev          # http://localhost:5173
 | R / F | classic controls: tilt your slice into W, around what you aim at |
 | click | shoot (bullets stay in your slice) |
 | Esc | pause menu: pick a level there (clearing a level moves on to the next) |
-| - / + | maximum render resolution (resolution adapts automatically below it to keep ~60 fps) |
 | U | toggle the debug overlay (status line, time bar, slice compass, help) — hidden by default |
 | H | toggle the help panel (inside the debug overlay) |
 | L | switch keyboard layout (QWERTY / AZERTY), remembered |
@@ -33,7 +32,7 @@ npm run dev          # http://localhost:5173
 - `src/shader.ts` — raymarches the 4D distance field along the player's hyperplane, in 3D slice coordinates.
   Uniform budget must stay under 224 vectors (WebGL2 minimum; hardened Firefox enforces it).
 - `src/render.ts` — each frame, culls primitives that miss the slice and turns the rest into affine maps slice → 4D;
-  then accumulates jittered frames into a full-resolution buffer (temporal upsampling, reprojected while moving).
+  raymarches at full resolution and accumulates jittered frames (antialiasing, reprojected while moving).
 - `src/layout.ts` — controls are bound to letters per layout (hardened Firefox spoofs physical key codes).
 - `src/sdf.ts` — CPU mirror of the shader's distance functions (collision, hits, line of sight). Keep in sync.
 - `src/game.ts` — player, enemy AI, bullets, time scale.

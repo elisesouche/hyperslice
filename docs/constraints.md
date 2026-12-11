@@ -34,8 +34,8 @@ set); WebGL's `powerPreference` does not switch GPUs on Linux. NVIDIA is ~4.5x f
 renderer. Check with `nvidia-smi` (a firefox process should be listed). The NixOS config does not set
 up `nvidia-offload`; don't change system config without asking.
 
-Performance targets therefore assume the Intel iGPU as the floor: dynamic resolution keeps ~60 fps
-there (~55–60% resolution at 1080p), and goes to 100% on NVIDIA.
+The game always raymarches at full resolution (no dynamic resolution; see architecture.md). Target the
+NVIDIA GPU (`tools/run.sh` starts Firefox on it); on the Intel iGPU full resolution is far below 60 fps.
 
 ## Environment
 

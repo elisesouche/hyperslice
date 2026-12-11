@@ -97,13 +97,6 @@ export class Input {
     return this.codesPressed.delete(code);
   }
 
-  /** True if any of the given characters was typed this frame. */
-  consumeChar(...cs: string[]): boolean {
-    let hit = false;
-    for (const c of cs) hit = this.typed.delete(c) || hit;
-    return hit;
-  }
-
   consumeClick(): boolean {
     const c = this.clicked;
     this.clicked = false;

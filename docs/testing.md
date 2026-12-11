@@ -18,9 +18,9 @@ results into the DOM. Start with `nix-shell --run 'npm run harness'` (port 5199)
 |---|---|
 | `render.html` | Reference views: spawn, walk, w=2.6, tilted slice, twisted walls + ceiling (w=0, w=−3), rotated enemy + bullet, offset enemy (glow), 60° enemy (cut), bullet trails with time frozen (straight ahead and looking down; scene in `bullets.js`); most prims any slice cuts vs. `MAX_PRIMS`; small benchmark |
 | `sim.html` | AI activation/firing over 10 s with the player standing still at full speed (player should die ~2.5–3 s); hit tests: aligned enemy dies, enemy offset 1.0 in W survives, 60° rotated enemy dies |
-| `bench.html` | Full pipeline frame time at 1080p for render scales 0.5 / 0.75 / 1: spawn, mid-room w=2.6, spawn + 16 bullets |
-| `aa.html` | Zoomed crop: single half-res frame vs. 20 still frames upsampled to full res vs. 30 frames of strafing (TAA) |
+| `bench.html` | Full pipeline frame time at 1080p: spawn, mid-room w=2.6, spawn + 16 bullets, 6 enemies close |
 | `playtest.html`, `remote.html` | Scripted bots and the remote-controlled game (see below) |
+| `aa.html` | Zoomed crops: single frame vs. 20 still frames accumulated vs. 30 frames of strafing (TAA); a bullet crossing the view with time crawling and while strafing (must stay sharp, no streak) |
 | `diag.html` | Text-only pipeline check (usable under `RFP=1`): float-buffer support, `MAX_TEXTURE_SIZE`, render-target completeness incl. a 2560×1440 window, GL errors |
 
 Capture with:
@@ -85,7 +85,21 @@ quick balance statistics over many seeds: `tools/playtest.sh ['bots=hunter&n=30'
 seconds (needs the harness server). `playtest.html?bots=&shots=1&bot=dodger&seed=3` with
 `tools/shot.sh` renders frames of one run.
 
-## Reference numbers (1080p, full pipeline, `bench.html` spawn / mid-room, Dec 2026)
+## Per-ray culling (Dec 2026, NVIDIA, `bench.html`, before → after)
+
+Per-ray bounding-ball masks for primitives / enemies / bullets (primary and shadow rays) and normals
+from the hit surface only:
+
+| Render scale | spawn | mid-room w=2.6 | + 16 bullets | 6 enemies close |
+|---|---|---|---|---|
+| 0.5 | 7.0 → 4.7 ms | 7.1 → 5.5 | 6.9 → 4.9 | 7.7 → 6.3 |
+| 0.75 | 10.5 → 6.5 | 12.0 → 8.3 | 13.3 → 7.5 | 15.5 → 9.7 |
+| 1.0 | 17.5 → 10.8 | 19.5 → 14.0 | 22.5 → 13.2 | 25.4 → 15.8 |
+
+Render scales are gone since (the march always runs at full resolution): compare against the 1.0 row.
+
+## Reference numbers (1080p, full pipeline, `bench.html` spawn / mid-room, Dec 2026) — older, from when the
+march could run at a fraction of the resolution
 
 After the cel shading + twisted walls + ceiling + temporal upsampling change (previous commit in
 parentheses, measured the same day — numbers drift between days, so compare against a fresh baseline

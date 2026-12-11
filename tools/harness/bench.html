@@ -15,15 +15,13 @@ try {
     // Worst case for creature shading: every enemy in our slice, close, filling the view.
     ['6 enemies close', () => { game.reset(); game.enemies.forEach((e, i) => {
       e.pos.set(-3.5 + 1.4 * i, 0, -6.5 + (i % 3) * 1.3, 0); e.normal.set(0, 0, 0, 1); }); }]];
-  // ?scales=0.5 for quick A/B runs
-  const scales = (new URLSearchParams(location.search).get('scales') || '0.5,0.75,1').split(',').map(Number);
-  for (const scale of scales) {
-    r.renderScale = scale; r.resize(1920, 1080);
+  r.resize(1920, 1080); // the march runs at full resolution
+  {
     for (const [name, setup] of views) {
       setup(); r.render(game); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
       const t0 = performance.now();
       for (let i = 0; i < 15; i++) { game.player.pitch = (i % 2) * 1e-3; r.render(game); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px); }
-      log('1080p scale ' + scale + ' ' + name + ': ' + ((performance.now() - t0) / 15).toFixed(1) + ' ms');
+      log('1080p ' + name + ': ' + ((performance.now() - t0) / 15).toFixed(1) + ' ms');
     }
   }
   log('done');

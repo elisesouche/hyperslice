@@ -33,7 +33,7 @@ try {
     const canvas = document.getElementById('c');
     const r = new SliceRenderer(canvas);
     r.renderer.debug.onShaderError = (gl, prog, vs, fs) => log('SHADER ERROR ' + gl.getShaderInfoLog(fs));
-    r.renderScale = 1; r.resize(560, 315);
+    r.resize(560, 315);
     const snap = (game, label) => {
       for (let i = 0; i < 4; i++) r.render(game); // a few frames so accumulation settles
       r.renderer.getContext().finish();

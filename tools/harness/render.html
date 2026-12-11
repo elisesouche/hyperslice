@@ -13,7 +13,7 @@ try {
   const r = new SliceRenderer(canvas);
   r.renderer.debug.onShaderError = (gl, prog, vs, fs) => log('SHADER ERROR\n' + gl.getShaderInfoLog(fs) + gl.getProgramInfoLog(prog));
   { const gl0 = r.renderer.getContext(); log("MAX_FRAGMENT_UNIFORM_VECTORS=" + gl0.getParameter(gl0.MAX_FRAGMENT_UNIFORM_VECTORS)); }
-  r.renderScale = 1; r.resize(640, 360);
+  r.resize(640, 360);
   const shot = (label) => {
     const t0 = performance.now();
     r.render(game); r.renderer.getContext().finish();

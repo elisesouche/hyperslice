@@ -25,10 +25,9 @@
 | `src/math4d.ts` | 4D helpers: plane rotations, `rotatePair`, `rotateToward`, `sliceAngle` |
 | `src/sdf.ts` | CPU distance functions, line of sight, slice culling helpers (`primExtentAlong`, `primBoundRadius`) |
 | `src/game.ts` | `Player`, `Enemy`, bullets, time scale, collisions, win/lose |
+| `src/post.ts` | Temporal accumulation / TAA (accumulate + resolve) shaders |
 | `src/shader.ts` | Raymarching fragment shader, the `Scene` uniform block layout, uniform budget constants |
-| `src/render.ts` | Per-frame uniform upload (camera in the default block, per-object arrays in the `Scene` UBO), culling, temporal upsampling passes |
-| `src/post.ts` | Temporal upsampling (accumulate + resolve) shaders |
-| `src/dynres.ts` | Dynamic resolution (frame-time driven, capped by the player's max) |
+| `src/render.ts` | Per-frame uniform upload (camera in the default block, per-object arrays in the `Scene` UBO), culling, accumulation passes |
 | `src/input.ts`, `src/layout.ts` | Input; actions bound to letters per keyboard layout (QWERTY/AZERTY, L toggles) |
 | `src/hud.ts` | On-screen UI: crosshair + menu / death / win screen by default; debug overlay (U: status line, time bar, help, slice compass) |
 | `src/main.ts` | Wiring and the frame loop |
@@ -68,17 +67,25 @@ toward yours at 15°/s and drift toward you inside it. **Sentinels** stand still
    - converts bullets to (slice xyz, W offset; sign = owner) plus a trail vector (back to where the
      bullet was `BULLET_TRAIL.time` ago, packed as snorm8 into `uBulletTrail`), culls far enemies.
    Enemies are still evaluated in 4D (`toWorld(x)`).
-2. **Raymarch** at `renderScale` × CSS resolution with a sub-pixel jitter, into a render target.
-3. **Temporal upsampling + TAA** (`post.ts`): every frame is jittered, and its low-res samples are
-   splatted into a full-resolution float buffer (Gaussian weight by distance to each output pixel).
-   When the view is still, the history is the same pixel, so the image converges to sharp, antialiased
-   native resolution; old samples fade over ~32 frames. When the camera moves, time runs or the scene
-   changes, each pixel's 4D hit point (the raymarch writes the hit distance into alpha) is projected
-   into the previous frame's camera and the history read there. It is rejected if the point is not in
-   the previous slice (moving in W / rotating the slice) or falls off screen, clamped to the current
-   3×3 neighbourhood's colours (no ghosting of moving creatures) and capped in weight (~10% new frame).
-   Game-state changes, teleports and creatures jumping reset it. No FXAA. Without
-   `EXT_color_buffer_float`, all of this falls back to a plain bilinear upscale.
+2. **Raymarch** at the canvas' full device-pixel resolution with a sub-pixel jitter, into a render target.
+   Always full resolution, moving or not: dynamic resolution / low-res marching with temporal upsampling
+   was removed (Dec 2026) because moving looked low-res. Don't bring it back to win frame time.
+   Each ray first tests every primitive / enemy / bullet bounding ball once and keeps a bit mask of the
+   ones it comes near (with a few pixels of slack so outlines survive); the march, and likewise each
+   shadow ray, only evaluates those. Normals are the gradient of the surface that was hit only.
+3. **Temporal accumulation + TAA** (`post.ts`): every frame is jittered, and its samples are splatted
+   into a float buffer at their jittered positions (Gaussian weight by distance to each output pixel).
+   When the view is still, the history is the same pixel, so the image converges to an antialiased one;
+   old samples fade over ~32 frames. When the camera moves, time runs or the scene changes, each pixel's
+   4D hit point (the raymarch writes the hit distance into alpha) is projected into the previous frame's
+   camera and the history read there. It is rejected if the point is not in the previous slice (moving in
+   W / rotating the slice) or falls off screen, clamped to the current 3×3 neighbourhood's colours (no
+   ghosting of moving creatures) and capped in weight (~10% new frame). Game-state changes, teleports and
+   creatures jumping reset it. Pixels where a bullet shows (head, trail core or glow; the raymarch stores
+   their distance as −(t + 1)) take no history at all: bullets move, and any history smeared them into
+   streaks. Accumulation is the antialiasing: a single-sample frame was tried (Dec 2026) and looked much
+   worse (stairsteps, thin outlines breaking into flickering dashes). No FXAA. Without
+   `EXT_color_buffer_float`, all of this falls back to a plain copy.
    Both targets are clamped to `MAX_TEXTURE_SIZE` (2048 in hardened Firefox, see constraints.md).
 4. **Resolve** (divide by the weight sum) to the canvas.
 

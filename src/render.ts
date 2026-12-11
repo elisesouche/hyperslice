@@ -48,14 +48,14 @@ function halton(i: number, base: number): number {
 
 /**
  * Pipeline per frame:
- *   1. raymarch the slice at `renderScale` resolution (with a sub-pixel jitter)
- *   2. splat its samples into a full-resolution accumulation buffer at their jittered
- *      positions — while the view is still, the image converges to sharp, antialiased
- *      native resolution (time is nearly frozen then, so this is the common case when
- *      you stop to think); while moving, the history is reprojected through the previous
+ *   1. raymarch the slice at the canvas' full (device-pixel) resolution, with a sub-pixel jitter
+ *   2. accumulate its samples at their jittered positions — while the view is still, the image
+ *      converges to an antialiased one (time is nearly frozen then, so this is the common case
+ *      when you stop to think); while moving, the history is reprojected through the previous
  *      camera and clamped (temporal antialiasing, see post.ts)
  *   3. normalise to the canvas
- * Without float render targets, step 2 is skipped and step 3 is a bilinear upscale.
+ * Without float render targets, step 2 is skipped and step 3 is a plain copy.
+ * The march never runs below full resolution, moving or not: no dynamic resolution.
  */
 export class SliceRenderer {
   readonly renderer: WebGLRenderer;
@@ -78,9 +78,6 @@ export class SliceRenderer {
   private lastState = '';
   private lastLevel = -1;
   private lastScene: number[] = [];
-  /** Fraction of the canvas' CSS resolution we raymarch at. */
-  renderScale = 0.5;
-  private cssSize = new Vector2(1, 1);
 
   // Scratch vectors (render runs every frame).
   private tA = new Vector4();
@@ -191,7 +188,6 @@ export class SliceRenderer {
   }
 
   resize(width: number, height: number): void {
-    this.cssSize.set(width, height);
     this.renderer.setSize(width, height, false);
     // Render targets must fit MAX_TEXTURE_SIZE. Hardened Firefox clamps it to 2048 (and reports
     // devicePixelRatio 2), so a full-resolution target can easily exceed it: the framebuffer is
@@ -201,12 +197,11 @@ export class SliceRenderer {
       const k = Math.min(1, maxTex / Math.max(v.x, v.y));
       return v.set(Math.max(1, Math.floor(v.x * k)), Math.max(1, Math.floor(v.y * k)));
     };
-    const march = fit(new Vector2(width * this.renderScale, height * this.renderScale));
-    const w = march.x, h = march.y;
-    this.rtMarch.setSize(w, h);
-    // Accumulation runs at the canvas' real (device-pixel) resolution, within the limit;
-    // the resolve pass stretches it to the canvas if it had to be smaller.
+    // Everything runs at the canvas' real (device-pixel) resolution, within the limit; the
+    // resolve pass stretches it to the canvas if it had to be smaller.
     const out = fit(this.renderer.getDrawingBufferSize(new Vector2()));
+    const w = out.x, h = out.y;
+    this.rtMarch.setSize(w, h);
     if (this.upsample) {
       this.rtAcc[0].setSize(out.x, out.y);
       this.rtAcc[1].setSize(out.x, out.y);
@@ -215,11 +210,6 @@ export class SliceRenderer {
     (this.accMaterial.uniforms.uCurSize.value as Vector2).set(w, h);
     (this.accMaterial.uniforms.uOutSize.value as Vector2).copy(out);
     this.accCount = 0;
-  }
-
-  setRenderScale(scale: number): void {
-    this.renderScale = Math.max(0.2, Math.min(1, scale));
-    this.resize(this.cssSize.x, this.cssSize.y);
   }
 
   /**

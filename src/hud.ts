@@ -48,7 +48,7 @@ export class Hud {
     });
   }
 
-  update(game: Game, input: Input, renderScale: number, maxScale: number): void {
+  update(game: Game, input: Input): void {
     const next = LEVELS[(game.levelIndex + 1) % LEVELS.length].name;
     if (game.state === 'dead') this.show('SLICED', `${game.levelName} · click to retry`);
     else if (game.state === 'won') this.show('CLEARED', `every slice is empty · click for ${next}`);
@@ -65,7 +65,7 @@ export class Hud {
     const alive = game.enemies.filter((e) => e.alive).length;
     this.info.textContent =
       `${game.levelName}   w ${p.pos.w.toFixed(2)}   tilt ${game.tiltDegrees().toFixed(0)}°   ` +
-      `enemies ${alive}/${game.enemies.length}   res ${Math.round(renderScale * 100)}% (max ${Math.round(maxScale * 100)}%)`;
+      `enemies ${alive}/${game.enemies.length}`;
     this.timeFill.style.width = `${(game.timeScale * 100).toFixed(1)}%`;
     this.drawCompass(game);
   }
@@ -89,7 +89,7 @@ export class Hud {
       ...w,
       `${k('controls')} controls: <b>${input.controls.toUpperCase()}</b> (press to switch)`,
       `time only moves when you do`,
-      `<b>-</b> / <b>+</b> max resolution · ${k('help')} hide help · ${k('ui')} hide all UI`,
+      `${k('help')} hide help · ${k('ui')} hide all UI`,
       `${k('layout')} keyboard: <b>${layout.name.toUpperCase()}</b> (press to switch)`,
     ].join('<br />');
   }
