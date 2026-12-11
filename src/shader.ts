@@ -17,13 +17,13 @@ import { BLOB, BODY, BULLET_R, BULLET_TRAIL, CEILING_Y, CREATURE, SENTINEL, STRI
 export const MAX_PRIMS = 48;
 export const MAX_ENEMIES = 12;
 export const MAX_BULLETS = 32;
-const SCALAR_UNIFORMS = 11;
+const SCALAR_UNIFORMS = 10;
 // Default block: scalars + bullet trails packed four to a uvec4 (8 bits per component; kept out
 // of the UBO because three.js writes UBOs through a Float32Array, which would mangle the bits).
 export const DEFAULT_UNIFORM_VECTORS = SCALAR_UNIFORMS + MAX_BULLETS / 4;
 export const DEFAULT_UNIFORM_LIMIT = 224;
-// Scene block: 7 vec4 per primitive, 4 per enemy, 1 per bullet.
-export const SCENE_BLOCK_VECTORS = MAX_PRIMS * 7 + MAX_ENEMIES * 4 + MAX_BULLETS;
+// Scene block: 8 vec4 per primitive, 4 per enemy, 1 per bullet.
+export const SCENE_BLOCK_VECTORS = MAX_PRIMS * 8 + MAX_ENEMIES * 4 + MAX_BULLETS;
 export const SCENE_BLOCK_LIMIT = 1024;
 
 const f = (x: number) => x.toFixed(4);
@@ -51,7 +51,6 @@ uniform vec4 uSliceF;
 uniform vec4 uSliceN;   // slice normal
 uniform vec3 uCamF3;    // camera axes in slice coordinates (includes pitch)
 uniform vec3 uCamU3;
-uniform vec3 uLight3;   // light direction projected into the slice
 uniform ivec4 uCounts; // x: primitives, y: enemies, z: bullets
 #define uPrimCount uCounts.x
 #define uEnemyCount uCounts.y
@@ -61,10 +60,12 @@ uniform ivec4 uCounts; // x: primitives, y: enemies, z: bullets
 
 // Per-object data (a UBO; member order must match the UniformsGroup in render.ts).
 layout(std140) uniform Scene {
-  // Primitive i in slice coordinates: q = A0*x.x + A1*x.y + A2*x.z + Q0
+  // Primitive i in slice coordinates: q = A0*x.x + A1*x.y + A2*x.z + Q0. A3 is the slice normal
+  // in its frame (q moves by A3 per unit off our slice in W): only used for 4D normals.
   vec4 uPrimA0[MAX_PRIMS];
   vec4 uPrimA1[MAX_PRIMS];
   vec4 uPrimA2[MAX_PRIMS];
+  vec4 uPrimA3[MAX_PRIMS];
   vec4 uPrimQ0[MAX_PRIMS];
   vec4 uPrimSize[MAX_PRIMS];
   vec4 uPrimParam[MAX_PRIMS]; // TwistBox: x = twist per Y, y = twist per W, z = Lipschitz scale; w = type
@@ -139,8 +140,9 @@ vec3 wHue(float w) {
 const vec3 ANA = vec3(1.0, 0.35, 0.65);   // +W side
 const vec3 KATA = vec3(0.25, 0.75, 1.0);  // -W side
 
-float primSDF(int i, vec3 x) {
-  vec4 q = uPrimA0[i] * x.x + uPrimA1[i] * x.y + uPrimA2[i] * x.z + uPrimQ0[i];
+// Primitive i at slice point x, moved w off our slice along its normal (w = 0: in the slice).
+float primSDF(int i, vec3 x, float w) {
+  vec4 q = uPrimA0[i] * x.x + uPrimA1[i] * x.y + uPrimA2[i] * x.z + uPrimA3[i] * w + uPrimQ0[i];
   vec4 s = uPrimSize[i];
   vec4 prm = uPrimParam[i];
   int t = int(prm.w + 0.5);
@@ -167,7 +169,6 @@ float primSDF(int i, vec3 x) {
 // it comes near; the march skips the rest. A ball the ray (t in 0..tmax) never comes within
 // r + slack * (t + r) of cannot be hit and, with slack = a few pixels per unit of distance, cannot
 // come close enough to draw an outline either.
-const float SHADOW_TMAX = 14.0;
 bool hasBit(uvec2 m, int i) { return (((i < 32 ? m.x : m.y) >> (i & 31)) & 1u) != 0u; }
 uvec2 primMask(vec3 ro, vec3 rd, float slack, float tmax) {
   uvec2 m = uvec2(0u);
@@ -196,12 +197,11 @@ uint bulletMask(vec3 rd) {
   return m;
 }
 
-// withCeiling = false for shadow rays: the sun shines in through the ceiling.
-float mapWorld(vec3 x, out int id, bool withCeiling, uvec2 mask) {
+float mapWorld(vec3 x, out int id, uvec2 mask) {
   float d = uCamPos.y + x.y; // floor at world y = 0
   id = ID_FLOOR;
   float dc = CEILING_Y - uCamPos.y - x.y;
-  if (withCeiling && dc < d) { d = dc; id = ID_CEILING; }
+  if (dc < d) { d = dc; id = ID_CEILING; }
   for (int i = 0; i < MAX_PRIMS; i++) {
     if (i >= uPrimCount) break;
     if (!hasBit(mask, i)) continue;
@@ -209,7 +209,7 @@ float mapWorld(vec3 x, out int id, bool withCeiling, uvec2 mask) {
     // so if that alone cannot beat the current best, skip the full evaluation.
     vec4 bs = uPrimBound[i];
     if (length(x - bs.xyz) - bs.w >= d) continue;
-    float di = primSDF(i, x);
+    float di = primSDF(i, x, 0.0);
     if (di < d) { d = di; id = i + 1; }
   }
   return d;
@@ -368,8 +368,10 @@ float mapBullets(vec3 x, out int id, uint mask) {
 
 bool bulletIsPlayers(int i) { return uBullet[i].w >= 0.0; }
 
-// Distance to one surface, by the id the march uses.
-float surfaceSDF(int sid, vec3 x) {
+// Distance to one surface, by the id the march uses, at slice point x moved w off our slice
+// (w is only nonzero for 4D normals). Floor and ceiling do not depend on W; bullets ignore it
+// (they are flat colour, and uBullet only keeps |offset|).
+float surfaceSDF(int sid, vec3 x, float w) {
   if (sid == ID_FLOOR) return uCamPos.y + x.y;
   if (sid == ID_CEILING) return CEILING_Y - uCamPos.y - x.y;
   if (sid >= ID_BULLET) {
@@ -377,11 +379,12 @@ float surfaceSDF(int sid, vec3 x) {
     return length(vec4(x - b.xyz, b.w)) - BULLET_R;
   }
   if (sid >= ID_ENEMY) {
-    vec2 e = enemyParts(toWorld(x), sid - ID_ENEMY);
+    vec2 e = enemyParts(toWorld(x) + uSliceN * w, sid - ID_ENEMY);
     return max(e.x, e.y);
   }
-  return primSDF(sid - 1, x);
+  return primSDF(sid - 1, x, w);
 }
+float surfaceSDF(int sid, vec3 x) { return surfaceSDF(sid, x, 0.0); }
 
 // Closest approach of the 4D segments o + s * os and a + u * ab (s, u in 0..1), after Ericson,
 // Real-Time Collision Detection 5.1.9. Returns (distance, s, u). ab may be zero (a point).
@@ -416,37 +419,27 @@ vec4 bulletTrail(int i) {
   return q * (TRAIL_MAX / 127.0);
 }
 
-// Tetrahedral gradient of the surface that was hit (the whole scene only differs within h of a
-// crease): 4 distance evaluations instead of 6. Written as a loop starting at ZERO
-// (which the compiler can't fold) so surfaceSDF() — creatures included — is emitted once, not 4 times.
-vec3 calcNormal(int sid, vec3 x) {
+// 4D normal of the surface that was hit, in slice coordinates (xyz: right / up / forward, w: along
+// the slice normal). xyz is a tetrahedral gradient inside the slice (the whole scene only differs
+// within h of a crease), w a central difference off it: 6 distance evaluations. Where a surface is
+// tilted in W relative to our slice its xyz part is shorter than 1, so the headlamp (which shines
+// within the slice) lights it less: turning in W changes the shading. Written as a loop starting at
+// ZERO (which the compiler can't fold) so surfaceSDF() — creatures included — is emitted once.
+vec4 calcNormal4(int sid, vec3 x) {
   const float h = 0.002;
-  vec3 n = vec3(0.0);
-  for (int i = ZERO; i < 4; i++) {
-    vec3 e = 2.0 * vec3(float(((i + 3) >> 1) & 1), float((i >> 1) & 1), float(i & 1)) - 1.0;
-    n += e * surfaceSDF(sid, x + e * h);
+  vec4 n = vec4(0.0);
+  for (int i = ZERO; i < 6; i++) {
+    // The tetrahedron sums to 4h * gradient, the W pair to 2h * gradient.w: hence the 2.
+    vec4 e = i < 4
+      ? vec4(2.0 * vec3(float(((i + 3) >> 1) & 1), float((i >> 1) & 1), float(i & 1)) - 1.0, 0.0)
+      : vec4(0.0, 0.0, 0.0, i == 4 ? 1.0 : -1.0);
+    n += e * ((i < 4 ? 1.0 : 2.0) * surfaceSDF(sid, x + e.xyz * h, e.w * h));
   }
   return normalize(n);
 }
 
-float softShadow(vec3 ro, vec3 rd) {
-  // Penumbra: res = 10 h / t only matters below ~0.7, i.e. within 0.07 t of the ray.
-  uvec2 pm = primMask(ro, rd, 0.1, SHADOW_TMAX);
-  uint em = enemyMask(ro, rd, 0.1, SHADOW_TMAX);
-  float res = 1.0;
-  float t = 0.05;
-  for (int i = 0; i < 24; i++) {
-    vec3 x = ro + rd * t;
-    int a; int b;
-    float h = mapEnemies(toWorld(x), mapWorld(x, a, false, pm), b, em);
-    res = min(res, 10.0 * h / t);
-    if (res < 0.3) return 0.0; // only used through smoothstep(0.3, 0.7, ·): fully dark already
-    t += clamp(h, 0.05, 0.6);
-    if (t > SHADOW_TMAX) break;
-  }
-  return clamp(res, 0.0, 1.0);
-}
-
+// A 4D world vector in slice coordinates (xyz in the slice, w along its normal).
+vec4 toSlice(vec4 v) { return vec4(dot(v, uSliceR), v.y, dot(v, uSliceF), dot(v, uSliceN)); }
 
 // --- Cel palette (linear RGB; gamma is applied at the end) ---
 // Terrain is near-black in two flat bands (tinted by W), enemies are white in two, the sky is flat grey.
@@ -467,6 +460,46 @@ const vec3 ENEMY_BULLET = vec3(1.0, 0.45, 0.08);
 // Light quantised into two flat bands, with a narrow blend at the step so the band
 // boundaries come out antialiased instead of stair-stepped.
 vec3 bands2(float l, vec3 lo, vec3 hi) { return mix(lo, hi, smoothstep(0.42, 0.48, l)); }
+
+// --- Lights. No sun: a headlamp at the eye, and every creature and bullet is a point light. ---
+// The headlamp is cel shaded (two bands, like before). Creature and bullet light is smooth and
+// added on top, like the glows: creatures light what is around them in their side's colour (pink
+// ana / blue kata, relative to us) from wherever they are in 4D, so with the 4D normal a wall
+// lights up from the W side a creature is on. No shadows, on purpose: light reaching through walls
+// and from beside our slice says "something is there", and it saves a shadow march per pixel.
+const float LAMP_RANGE = 9.0;        // headlamp falls to half at this distance
+const float CREATURE_LIGHT = 0.22;   // creature light at its centre (linear RGB, added)
+const float CREATURE_REACH = 1.6;    // falls to half at this 4D distance
+const float BULLET_LIGHT = 0.3;
+const float BULLET_REACH = 1.0;
+
+// Coloured light at world point p (slice point x) with 4D normal n4 from every creature but
+// self, and from every bullet. uBullet keeps only |offset| from our slice, so bullet light comes
+// from the bullet's direction within the slice; its 4D distance still sets how bright it is.
+vec3 pointLights(vec4 p, vec3 x, vec4 n4, int self) {
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < MAX_ENEMIES; i++) {
+    if (i >= uEnemyCount) break;
+    if (i == self) continue;
+    float sc = uEnemyState[i].y;
+    vec3 gs = CREATURE_GLOW[enemyKind(i)];
+    vec4 d = toSlice(uEnemyPos[i] + UP * (0.5 * (gs.x + gs.y) * sc) - p);
+    float r2 = dot(d, d);
+    float dif = max(dot(n4, d) * inversesqrt(max(r2, 1e-6)), 0.0);
+    float side = dot(uEnemyPos[i] - uCamPos, uSliceN);
+    acc += (side >= 0.0 ? ANA : KATA) * (CREATURE_LIGHT * sc * dif / (1.0 + r2 / (CREATURE_REACH * CREATURE_REACH)));
+  }
+  for (int i = 0; i < MAX_BULLETS; i++) {
+    if (i >= uBulletCount) break;
+    vec4 b = uBullet[i];
+    vec3 d = b.xyz - x;
+    float d2 = dot(d, d);
+    float dif = max(dot(n4.xyz, d) * inversesqrt(max(d2, 1e-6)), 0.0);
+    vec3 bc = bulletIsPlayers(i) ? PLAYER_BULLET : ENEMY_BULLET;
+    acc += bc * (BULLET_LIGHT * dif / (1.0 + (d2 + b.w * b.w) / (BULLET_REACH * BULLET_REACH)));
+  }
+  return acc;
+}
 
 vec3 sky(vec3 rd) {
   // Flat, with a faint tint from the absolute W coordinate as a "where am I in W" cue.
@@ -496,7 +529,7 @@ void main() {
   for (int s = 0; s < 110; s++) {
     vec3 x = rd * t;
     int wid; int eid; int bid;
-    float dw = mapWorld(x, wid, true, pmask);
+    float dw = mapWorld(x, wid, pmask);
     float de = mapEnemies(toWorld(x), dw, eid, emask);
     float db = mapBullets(x, bid, bmask);
     float ds = dw; int sid = wid;
@@ -544,11 +577,13 @@ void main() {
   if (hit) {
     vec3 x = rd * t;
     vec4 p = toWorld(x);
-    vec3 n = calcNormal(id, x);
-    vec3 L = uLight3;
-    float dif = clamp(dot(n, L), 0.0, 1.0);
-    float sh = dif > 0.0 ? smoothstep(0.3, 0.7, softShadow(x + n * 0.01, L)) : 0.0;
-    float l = dif * sh;
+    vec4 n4 = calcNormal4(id, x);
+    vec3 n = normalize(n4.xyz + vec3(0.0, 1e-6, 0.0)); // in-slice normal: outlines, W projection
+    // Headlamp: shines from the eye within our slice, so only the in-slice part of the 4D normal
+    // counts (surfaces tilted in W come out darker).
+    float lamp = max(dot(n4.xyz, -rd), 0.0);
+    // Ignores the light of the creature that was hit (it does not light itself).
+    vec3 pl = id < ID_BULLET ? pointLights(p, x, n4, isEnemy ? id - ID_ENEMY : -1) : vec3(0.0);
 
     if (isTerrain) {
       // Tinted by the world W of the point: the colour tells where in W a surface is.
@@ -558,14 +593,17 @@ void main() {
       // One projection step along the normal lands on the surface (exact for planes and boxes).
       float wSurf = toWorld(x - n * surfaceSDF(id, x)).w;
       wTint = mix(vec3(1.0), wHue(wSurf), TERRAIN_TINT) * TERRAIN_TINT_GAIN;
-      col = bands2(l, TERRAIN_SHADE, TERRAIN_LIT) * wTint;
+      float l = lamp / (1.0 + t * t / (LAMP_RANGE * LAMP_RANGE));
+      col = bands2(l, TERRAIN_SHADE, TERRAIN_LIT) * wTint + pl;
     } else if (id >= ID_BULLET) {
       col = bulletIsPlayers(id - ID_BULLET) ? PLAYER_BULLET : ENEMY_BULLET;
     } else {
       int ei = id - ID_ENEMY;
       vec3 e = enemyEval(p, ei);
       bool payload = e.z > 0.5; // the orange part: what it fires with
-      col = payload ? bands2(l, ENEMY_BULLET * 0.62, ENEMY_BULLET) : bands2(l, ENEMY_SHADOW, ENEMY_LIT);
+      // No distance falloff on creatures: they stay white (readable) at any range.
+      col = payload ? bands2(lamp, ENEMY_BULLET * 0.62, ENEMY_BULLET) : bands2(lamp, ENEMY_SHADOW, ENEMY_LIT);
+      col += pl;
       // We are looking at the slab face: a cross-section of a creature whose
       // slice is rotated relative to ours. Flat side colour, hatched.
       if (e.y > e.x - 0.002) {
