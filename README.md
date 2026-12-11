@@ -16,8 +16,10 @@ npm run dev          # http://localhost:5173
 | Input | Action |
 |---|---|
 | WASD (ZQSD on AZERTY) / mouse | move / look inside your slice |
-| Q / E (A / E on AZERTY) | slide through W (kata / ana) |
-| R / F | tilt your slice into W, around what you aim at |
+| right-click + mouse left / right | lean your slice into W (your crosshair line stays put). Lean, sidestep, lean back to travel through W |
+| C | switch controls: **lean** (default) / **classic** (the two rows below), remembered |
+| Q / E (A / E on AZERTY) | classic controls: slide through W (kata / ana) |
+| R / F | classic controls: tilt your slice into W, around what you aim at |
 | click | shoot (bullets stay in your slice) |
 | Esc | pause menu: pick a level there (clearing a level moves on to the next) |
 | - / + | maximum render resolution (resolution adapts automatically below it to keep ~60 fps) |

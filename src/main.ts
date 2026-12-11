@@ -92,14 +92,15 @@ function frame(now: number): void {
   if (input.consumeAction('help')) help.classList.toggle('hidden');
   if (input.consumeAction('ui')) hud.toggle();
   if (input.consumeAction('layout')) input.layout.toggle();
+  if (input.consumeAction('controls')) input.toggleControls();
 
   // Freeze everything while the pointer isn't captured (menu / alt-tab).
   if (input.locked || game.state !== 'playing') game.update(input.locked ? dt : 0, input);
   else input.consumeMouse();
 
   if (!contextLost) renderer.render(game);
-  hud.update(game, input.locked, renderer.renderScale, dynres.maxScale);
-  hud.updateHelp(input.layout);
+  hud.update(game, input, renderer.renderScale, dynres.maxScale);
+  hud.updateHelp(input);
   input.endFrame();
   requestAnimationFrame(frame);
 }

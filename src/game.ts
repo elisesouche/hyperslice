@@ -100,6 +100,8 @@ const TILT_SPEED = 0.9;
 /** Tilt pivots about the aimed point up to this far (m); beyond, about a point this far ahead. */
 const TILT_PIVOT_MAX = 10;
 const MOUSE_SENS = 0.0022;
+/** Lean (right-click + mouse x), rad per mouse count: ~710 counts for 90°. */
+const LEAN_SENS = 0.0022;
 const PLAYER_BULLET_SPEED = 28;
 const ENEMY_BULLET_SPEED = 7;
 const ACTIVATE_DIST = 11;
@@ -184,8 +186,20 @@ export class Game {
   private updatePlayer(dt: number, input: Input): number {
     const p = this.player;
 
+    // Lean scheme: right-click + mouse x leans instead of turning. Bots' FakeInput has no
+    // `controls`, so they keep the classic scheme.
+    const lean = input.controls === 'lean';
     const { dx, dy } = input.consumeMouse();
-    rotatePair(p.forward, p.right, dx * MOUSE_SENS);
+    let leanStep = 0;
+    if (lean && input.leanHeld) {
+      // Turn your right direction toward the normal, about yourself. Forward doesn't move, so the
+      // whole crosshair line stays in your slice: what you aim at becomes a tilted cut at any
+      // distance, and you don't move. Sidestepping while leaned carries you through W.
+      leanStep = dx * LEAN_SENS;
+      rotatePair(p.right, p.normal, leanStep);
+    } else {
+      rotatePair(p.forward, p.right, dx * MOUSE_SENS);
+    }
     p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch - dy * MOUSE_SENS));
 
     const move = v4();
@@ -196,10 +210,10 @@ export class Game {
     if (move.lengthSq() > 1) move.normalize();
     p.pos.addScaledVector(move, PLAYER_SPEED * dt);
 
-    const wIn = (input.down('ana') ? 1 : 0) - (input.down('kata') ? 1 : 0);
+    const wIn = lean ? 0 : (input.down('ana') ? 1 : 0) - (input.down('kata') ? 1 : 0);
     p.pos.addScaledVector(p.normal, wIn * W_SPEED * dt);
 
-    const tiltIn = (input.down('tiltUp') ? 1 : 0) - (input.down('tiltDown') ? 1 : 0);
+    const tiltIn = lean ? 0 : (input.down('tiltUp') ? 1 : 0) - (input.down('tiltDown') ? 1 : 0);
     if (tiltIn !== 0) {
       // Tilt pivots about the point under the crosshair, not about you: shift along the new normal
       // so that point stays in your slice, and you see what you aim at as a tilted cut. The shift
@@ -221,8 +235,10 @@ export class Game {
       this.boost = 0.12;
     }
 
-    const mouseMag = Math.hypot(dx, dy);
-    return move.length() + Math.abs(wIn) + Math.abs(tiltIn) * 0.8 + Math.min(0.3, mouseMag * 0.004);
+    // Leaning counts like R/F tilting: up to 0.8 at TILT_SPEED or faster.
+    const leanActivity = leanStep ? 0.8 * Math.min(1, Math.abs(leanStep) / Math.max(dt, 1e-3) / TILT_SPEED) : 0;
+    const mouseMag = leanStep ? Math.abs(dy) : Math.hypot(dx, dy);
+    return move.length() + Math.abs(wIn) + Math.abs(tiltIn) * 0.8 + leanActivity + Math.min(0.3, mouseMag * 0.004);
   }
 
   /** Distance to whatever is under the crosshair (world or enemy), capped at TILT_PIVOT_MAX. */

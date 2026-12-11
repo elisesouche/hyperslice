@@ -9,7 +9,7 @@ two candidates we did not keep (chain, kite).
 | Kind | Look | Rule (what the player learns) | Status |
 |---|---|---|---|
 | **Strider** | Little robot: puck body on four procedurally stepped legs (2-bone IK), orange turret | The turret points where it will fire; legs step only when game time runs | Shape done; movement is still the old placeholder "hunter" (aligns with your slice, keeps ~5 m, strafes) |
-| **Blob** | Metaball shell around an orange core | Seen whole (your slice within 20° of its own), the shell absorbs every shot. Seen as a hatched cut (you tilted more than 20°), a hit kills. It turns its slice toward yours at 15°/s, and you tilt at up to ~52°/s (~29°/s at 5 m, since tilt pivots on what you aim at): tilt away fast, shoot the cut before it catches up | Done (first version; tune `BLOB_TURN` / `BLOB_MIN_ANGLE` in `game.ts`) |
+| **Blob** | Metaball shell around an orange core | Seen whole (your slice within 20° of its own), the shell absorbs every shot. Seen as a hatched cut (you tilted more than 20°), a hit kills. It turns its slice toward yours at 15°/s, with classic R/F you tilt at up to ~52°/s (~29°/s at 5 m, since tilt pivots on what you aim at) and the lean (right-click + mouse) is as fast as your hand: tilt away fast, shoot the cut before it catches up | Done (first version; tune `BLOB_TURN` / `BLOB_MIN_ANGLE` in `game.ts`) |
 | **Sentinel** | Stalk, orange core, two gimbal rings | Never moves. Its slice rotates at a fixed rate (a 4D lighthouse, `SENTINEL_SWEEP`) and it fires when the sweep passes through you. Ring angle shows the sweep phase | Done (first version) |
 
 Rejected: humans (meh; their vertical cut is a featureless pill). Not kept for now: chain (segmented

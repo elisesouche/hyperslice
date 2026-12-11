@@ -35,15 +35,23 @@
 
 ## Game loop and time
 
-`main.ts` → `game.update(realDt)`. Player input (movement, W-slide Q/E, slice tilt R/F, mouse look)
-runs in **real time**; it produces an "activity" value that drives `timeScale` (0.03 when still → 1 when
+`main.ts` → `game.update(realDt)`. Player input (movement, mouse look, W movement in the current control
+scheme) runs in **real time**; it produces an "activity" value that drives `timeScale` (0.03 when still → 1 when
 moving; shooting gives a short boost). Everything else (`simulate`: enemies, bullets) runs on
 `realDt * timeScale`. The game freezes while the pointer isn't locked.
 
-Slice tilt pivots about the point under the crosshair (`aimDistance`, ≤ 10 m), not about the player: the
-player is shifted along the new normal so that point stays in the slice, so tilting shows a cut of what you
-aim at. Its rate is capped so the shift never exceeds the ana/kata speed (far targets tilt slower), otherwise
-tilting would be a fast way to travel in W.
+Two control schemes for W (`ControlScheme` in `input.ts`, C toggles, remembered in localStorage):
+
+- **lean** (default): no W keys. Right-click + mouse x rotates (right, normal) about the player, so forward
+  and the whole crosshair line stay in the slice: whatever you aim at turns into a tilted cut at any distance
+  and you don't move. To travel in W you lean θ, sidestep L (W shift L·sin θ, floor used L·cos θ), lean back.
+  W travel therefore costs game time and crosses the slices in between; there is no free parallel slide.
+  Leaning counts as activity like R/F tilting (0.8 at `TILT_SPEED` or faster). Lean rate is not capped.
+- **classic**: Q/E slide along the normal; R/F rotate (forward, normal) and pivot about the point under the
+  crosshair (`aimDistance`, ≤ 10 m): the player is shifted along the new normal so that point stays in the
+  slice. Its rate is capped so the shift never exceeds the ana/kata speed (far targets tilt slower), otherwise
+  tilting would be a fast way to travel in W. The harness bots' `FakeInput` has no `controls` field, so bots
+  and `tools/play.sh` use this scheme.
 
 Enemy AI (`updateEnemy`, details in enemies.md): dormant until close or it sees you. **Striders** (placeholder
 movement) turn their slice to contain you and align with yours, keep ~5 m and strafe. **Blobs** turn their slice

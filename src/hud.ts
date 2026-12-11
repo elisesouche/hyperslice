@@ -1,5 +1,6 @@
 import { Game } from './game';
-import { Action, Layout } from './layout';
+import { Action } from './layout';
+import { Input } from './input';
 import { LEVELS } from './level';
 import { dist4, sliceAngle } from './math4d';
 import { BODY } from './sdf';
@@ -23,7 +24,7 @@ export class Hud {
   private compass = $<HTMLCanvasElement>('compass');
   private ctx = this.compass.getContext('2d')!;
   private help = $<HTMLDivElement>('help');
-  private helpVersion = -1; // forces the first render
+  private helpVersion = ''; // forces the first render
   /** Debug overlay shown? Hidden by default (CSS hides `.debug-ui` unless body has `ui-on`). */
   visible = false;
 
@@ -47,11 +48,16 @@ export class Hud {
     });
   }
 
-  update(game: Game, locked: boolean, renderScale: number, maxScale: number): void {
+  update(game: Game, input: Input, renderScale: number, maxScale: number): void {
     const next = LEVELS[(game.levelIndex + 1) % LEVELS.length].name;
     if (game.state === 'dead') this.show('SLICED', `${game.levelName} · click to retry`);
     else if (game.state === 'won') this.show('CLEARED', `every slice is empty · click for ${next}`);
-    else if (!locked) this.show('HYPERSLICE', '4d prototype · click to play', this.levelList(game.levelIndex));
+    else if (!input.locked)
+      this.show(
+        'HYPERSLICE',
+        '4d prototype · click to play',
+        this.levelList(game.levelIndex) + this.controlsLine(input),
+      );
     else this.message.style.display = 'none';
 
     if (!this.visible) return;
@@ -65,18 +71,37 @@ export class Hud {
   }
 
   /** Re-render the controls help using the keys printed on the player's keyboard. */
-  updateHelp(layout: Layout): void {
-    if (layout.version === this.helpVersion) return;
-    this.helpVersion = layout.version;
+  updateHelp(input: Input): void {
+    const layout = input.layout;
+    const version = `${layout.version}/${input.controls}`;
+    if (version === this.helpVersion) return;
+    this.helpVersion = version;
     const k = (a: Action) => `<b>${layout.letter(a).toUpperCase()}</b>`;
+    const w =
+      input.controls === 'lean'
+        ? [
+            `<b>right-click</b> + mouse left / right: lean your slice into W`,
+            `lean, sidestep, lean back: travel through W`,
+          ]
+        : [`${k('kata')} / ${k('ana')} slide through W (kata / ana)`, `${k('tiltUp')} / ${k('tiltDown')} tilt your slice into W`];
     this.help.innerHTML = [
       `${k('forward')}${k('left')}${k('back')}${k('right')} move · <b>mouse</b> look · <b>click</b> shoot`,
-      `${k('kata')} / ${k('ana')} slide through W (kata / ana)`,
-      `${k('tiltUp')} / ${k('tiltDown')} tilt your slice into W`,
+      ...w,
+      `${k('controls')} controls: <b>${input.controls.toUpperCase()}</b> (press to switch)`,
       `time only moves when you do`,
       `<b>-</b> / <b>+</b> max resolution · ${k('help')} hide help · ${k('ui')} hide all UI`,
       `${k('layout')} keyboard: <b>${layout.name.toUpperCase()}</b> (press to switch)`,
     ].join('<br />');
+  }
+
+  /** Pause menu reminder of how W movement works in the current scheme (the help is in the hidden debug overlay). */
+  private controlsLine(input: Input): string {
+    const c = `<b>${input.layout.letter('controls').toUpperCase()}</b>`;
+    const how =
+      input.controls === 'lean'
+        ? 'right-click + mouse sideways: lean into W · sidestep while leaned to travel'
+        : `${input.layout.letter('kata').toUpperCase()} / ${input.layout.letter('ana').toUpperCase()} slide through W · R / F tilt`;
+    return `<p class="controls">${how}<br />${c} controls: ${input.controls} (press to switch)</p>`;
   }
 
   /** Level switcher on the pause menu: one button per level, the current one highlighted. */

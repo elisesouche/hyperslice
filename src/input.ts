@@ -1,5 +1,14 @@
 import { Action, Layout } from './layout';
 
+/**
+ * How you move through W.
+ * - lean: no W keys. Hold right-click and move the mouse sideways to lean your slice into W
+ *   (your right direction turns toward the normal, about yourself); sidestep while leaned to travel in W.
+ * - classic: Q/E slide along the normal, R/F tilt forward into W about the aimed point.
+ */
+export type ControlScheme = 'lean' | 'classic';
+const CONTROLS_KEY = 'hyperslice.controls';
+
 export class Input {
   /** Letters currently held (lower-cased), keyed by the code that produced them. */
   private held = new Map<string, string>();
@@ -9,6 +18,9 @@ export class Input {
   private mdx = 0;
   private mdy = 0;
   private clicked = false;
+  /** Right mouse button held (while the pointer is locked): mouse x leans instead of turning. */
+  leanHeld = false;
+  controls: ControlScheme = loadControls();
   readonly layout = new Layout();
 
   constructor(private target: HTMLElement) {
@@ -23,13 +35,20 @@ export class Input {
       if (e.code === 'Space') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.held.delete(e.code));
-    window.addEventListener('blur', () => this.held.clear());
+    window.addEventListener('blur', () => {
+      this.held.clear();
+      this.leanHeld = false;
+    });
     window.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       this.mdx += e.movementX;
       this.mdy += e.movementY;
     });
     target.addEventListener('mousedown', (e) => {
+      if (e.button === 2) {
+        if (this.locked) this.leanHeld = true;
+        return;
+      }
       if (e.button !== 0) return;
       if (!this.locked) {
         target.requestPointerLock();
@@ -37,6 +56,24 @@ export class Input {
       }
       this.clicked = true;
     });
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 2) this.leanHeld = false;
+    });
+    window.addEventListener('contextmenu', (e) => {
+      if (this.locked || e.target === target) e.preventDefault();
+    });
+    document.addEventListener('pointerlockchange', () => {
+      if (!this.locked) this.leanHeld = false;
+    });
+  }
+
+  toggleControls(): void {
+    this.controls = this.controls === 'lean' ? 'classic' : 'lean';
+    try {
+      localStorage.setItem(CONTROLS_KEY, this.controls);
+    } catch {
+      /* storage can be disabled in hardened browsers */
+    }
   }
 
   get locked(): boolean {
@@ -84,5 +121,13 @@ export class Input {
   endFrame(): void {
     this.typed.clear();
     this.codesPressed.clear();
+  }
+}
+
+function loadControls(): ControlScheme {
+  try {
+    return localStorage.getItem(CONTROLS_KEY) === 'classic' ? 'classic' : 'lean';
+  } catch {
+    return 'lean';
   }
 }

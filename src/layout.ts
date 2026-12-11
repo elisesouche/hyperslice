@@ -11,15 +11,17 @@
  *
  * `ui` (U, same place on both layouts) toggles the debug overlay (HUD, compass, help),
  * which is hidden by default; `help` (H) only hides the help panel inside that overlay.
+ * `controls` (C, same place on both layouts) switches between the lean and classic schemes.
  */
 
 export type Action =
-  | 'forward' | 'back' | 'left' | 'right' | 'kata' | 'ana' | 'tiltUp' | 'tiltDown' | 'help' | 'layout' | 'ui';
+  | 'forward' | 'back' | 'left' | 'right' | 'kata' | 'ana' | 'tiltUp' | 'tiltDown' | 'help' | 'layout' | 'ui'
+  | 'controls';
 export type LayoutName = 'qwerty' | 'azerty';
 
 const BINDINGS: Record<LayoutName, Record<Action, string>> = {
-  qwerty: { forward: 'w', back: 's', left: 'a', right: 'd', kata: 'q', ana: 'e', tiltUp: 'r', tiltDown: 'f', help: 'h', layout: 'l', ui: 'u' },
-  azerty: { forward: 'z', back: 's', left: 'q', right: 'd', kata: 'a', ana: 'e', tiltUp: 'r', tiltDown: 'f', help: 'h', layout: 'l', ui: 'u' },
+  qwerty: { forward: 'w', back: 's', left: 'a', right: 'd', kata: 'q', ana: 'e', tiltUp: 'r', tiltDown: 'f', help: 'h', layout: 'l', ui: 'u', controls: 'c' },
+  azerty: { forward: 'z', back: 's', left: 'q', right: 'd', kata: 'a', ana: 'e', tiltUp: 'r', tiltDown: 'f', help: 'h', layout: 'l', ui: 'u', controls: 'c' },
 };
 
 /** Physical positions whose letter differs between the two layouts: code → letter on AZERTY. */
