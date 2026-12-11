@@ -9,6 +9,7 @@ rendered by raymarching 4D signed distance functions in a fragment shader.
 NixOS without global Node: prefix with `nix-shell --run '…'` (see `shell.nix`).
 
 - `npm run dev` — play at http://localhost:5173
+- `tools/run.sh` — dev server in the foreground + a Firefox on the NVIDIA GPU in the background; Ctrl-C stops both (for the user)
 - `npm run typecheck` / `npm run build` — run both after every change
 - `npm run harness` + `tools/shot.sh` — headless render/gameplay checks, see docs/testing.md
 - `tools/play.sh start` — play the game yourself from the shell: `look` / `step hold=… turn=… shoot=1` print the
