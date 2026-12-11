@@ -97,6 +97,8 @@ from the hit surface only:
 | 1.0 | 17.5 → 10.8 | 19.5 → 14.0 | 22.5 → 13.2 | 25.4 → 15.8 |
 
 Render scales are gone since (the march always runs at full resolution): compare against the 1.0 row.
+These numbers include the sun's shadow rays, which are gone too (headlamp + point lights, no shadows):
+take a fresh baseline before comparing.
 
 ## Reference numbers (1080p, full pipeline, `bench.html` spawn / mid-room, Dec 2026) — older, from when the
 march could run at a fraction of the resolution

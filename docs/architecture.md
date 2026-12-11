@@ -71,8 +71,8 @@ toward yours at 15°/s and drift toward you inside it. **Sentinels** stand still
    Always full resolution, moving or not: dynamic resolution / low-res marching with temporal upsampling
    was removed (Dec 2026) because moving looked low-res. Don't bring it back to win frame time.
    Each ray first tests every primitive / enemy / bullet bounding ball once and keeps a bit mask of the
-   ones it comes near (with a few pixels of slack so outlines survive); the march, and likewise each
-   shadow ray, only evaluates those. Normals are the gradient of the surface that was hit only.
+   ones it comes near (with a few pixels of slack so outlines survive); the march only evaluates those.
+   Normals are the 4D gradient of the surface that was hit only (`calcNormal4`).
 3. **Temporal accumulation + TAA** (`post.ts`): every frame is jittered, and its samples are splatted
    into a float buffer at their jittered positions (Gaussian weight by distance to each output pixel).
    When the view is still, the history is the same pixel, so the image converges to an antialiased one;
@@ -98,6 +98,19 @@ is measured exactly at the hit point (sampled minima came out dashed). Black ink
 lines for terrain. No ground grid. The last 8-bit write is dithered (`DITHER_GLSL` in `post.ts`: in the
 resolve pass, or in the march shader when there are no float targets), else dark tinted gradients band.
 
+Lighting (Dec 2026): no sun and no shadows (the sun's shadow ray, a second march per pixel, only moved
+near-black terrain between two near-black bands). Instead:
+- a **headlamp** at the eye, cel shaded in the two bands; on terrain it falls off with distance
+  (`LAMP_RANGE`), on creatures it doesn't (they stay white and readable at range);
+- **creatures and bullets are point lights**, smooth and added on top like the glows: each creature
+  lights surfaces around it in its side's colour (pink ana / blue kata), bullets in their own colour.
+  Light goes through walls on purpose: a coloured wash says something is there before you see it.
+- **4D normals** (`calcNormal4`: the in-slice tetrahedron + a central difference along the slice
+  normal, via `uPrimA3` = the slice normal in each primitive's frame). Creature light uses the full 4D
+  direction, so a wall lights from the W side the creature is on; the headlamp only sees the in-slice
+  part, so surfaces tilted in W relative to you come out darker and the shading shifts as you turn in W.
+  Bullets only keep |offset| from the slice, so their light uses the in-slice direction.
+
 4D cues: terrain (faces and edge lines) and sky tinted by the absolute W of each point (`wHue`: grey at
 w = 0, green kata, amber ana, half strength at |w| = 1; not pink/blue, which mean ana/kata relative to
 you) as a smooth gradient, so a tilted slice shows as a colour gradient (this replaced W grid lines on
@@ -110,8 +123,7 @@ blue (−W, "kata"), bullets glow along a tapered trail that shows direction and
 only, never in a distance function, so they can't be hit and don't block sight (the glows are deliberately smooth, not cel shaded); enemy cut faces
 hatched.
 
-World: floor y = 0 and ceiling `CEILING_Y` (`sdf.ts`) are analytic planes (no uniforms). Shadow rays
-skip the ceiling so the sun still lights the room. `TwistBox` prims rotate their XZ section with Y and/or
+World: floor y = 0 and ceiling `CEILING_Y` (`sdf.ts`) are analytic planes (no uniforms). `TwistBox` prims rotate their XZ section with Y and/or
 W; their distance is scaled down by the twist's Lipschitz bound (`twistLipschitz`).
 
 ## HUD slice compass (debug overlay, U)

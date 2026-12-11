@@ -32,7 +32,6 @@ import {
 } from './shader';
 
 const fill = <T>(n: number, make: () => T): T[] => Array.from({ length: n }, make);
-const LIGHT = new Vector4(0.45, 0.9, 0.3, 0.35).normalize();
 /** Accumulated samples fade by 1/ACCUM_WINDOW per frame, so slow changes in the "frozen" world still show. */
 const ACCUM_WINDOW = 32;
 
@@ -103,7 +102,7 @@ export class SliceRenderer {
     // order, so this list must match the block declaration in shader.ts exactly.
     const sceneGroup = new UniformsGroup().setName('Scene');
     const sceneLayout: [string, number][] = [
-      ['uPrimA0', MAX_PRIMS], ['uPrimA1', MAX_PRIMS], ['uPrimA2', MAX_PRIMS], ['uPrimQ0', MAX_PRIMS],
+      ['uPrimA0', MAX_PRIMS], ['uPrimA1', MAX_PRIMS], ['uPrimA2', MAX_PRIMS], ['uPrimA3', MAX_PRIMS], ['uPrimQ0', MAX_PRIMS],
       ['uPrimSize', MAX_PRIMS], ['uPrimParam', MAX_PRIMS], ['uPrimBound', MAX_PRIMS],
       ['uEnemyPos', MAX_ENEMIES], ['uEnemyNormal', MAX_ENEMIES], ['uEnemyState', MAX_ENEMIES], ['uEnemyFwd', MAX_ENEMIES],
       ['uBullet', MAX_BULLETS],
@@ -128,7 +127,6 @@ export class SliceRenderer {
         uSliceN: { value: new Vector4() },
         uCamF3: { value: new Vector3() },
         uCamU3: { value: new Vector3() },
-        uLight3: { value: new Vector3() },
         uCounts: { value: new Vector4() },
         uBulletTrail: { value: new Uint32Array(MAX_BULLETS) },
       },
@@ -265,7 +263,6 @@ export class SliceRenderer {
     const cp = Math.cos(p.pitch), sp = Math.sin(p.pitch);
     (u.uCamF3.value as Vector3).set(0, sp, cp);
     (u.uCamU3.value as Vector3).set(0, cp, -sp);
-    (u.uLight3.value as Vector3).set(LIGHT.dot(R), LIGHT.dot(UP), LIGHT.dot(F)).normalize();
     const counts = u.uCounts.value as Vector4;
     (u.uMisc.value as Vector4).set(
       game.gameTime,
@@ -286,6 +283,7 @@ export class SliceRenderer {
       s.uPrimA0.value[np].copy(R).applyMatrix4(inv);
       s.uPrimA1.value[np].copy(UP).applyMatrix4(inv);
       s.uPrimA2.value[np].copy(F).applyMatrix4(inv);
+      s.uPrimA3.value[np].copy(N).applyMatrix4(inv);
       s.uPrimQ0.value[np].copy(eye).sub(prim.pos).applyMatrix4(inv);
       s.uPrimSize.value[np].copy(prim.size);
       s.uPrimParam.value[np].set(prim.twist[0], prim.twist[1], twistLipschitz(prim), prim.type);
