@@ -82,16 +82,18 @@ toward yours at 15°/s and drift toward you inside it. **Sentinels** stand still
    Both targets are clamped to `MAX_TEXTURE_SIZE` (2048 in hardened Firefox, see constraints.md).
 4. **Resolve** (divide by the weight sum) to the canvas.
 
-Look: flat cel shading. Terrain is near-black in three light bands, enemies white in two, distance
+Look: flat cel shading. Terrain is near-black in two light bands, tinted by W, enemies white in two, distance
 fog goes to near-black. Bands blend over a narrow range so their boundaries are antialiased.
 Outlines come from the march itself, not a post-process: a "run" is a stretch of steps within 2 px of
 one surface; a run the ray leaves again passed a silhouette, and its closest approach (in pixels)
 gives an antialiased line. A run that ends by switching to another surface is a contact; its distance
 is measured exactly at the hit point (sampled minima came out dashed). Black ink for enemies, light
-lines for terrain. No ground grid.
+lines for terrain. No ground grid. The last 8-bit write is dithered (`DITHER_GLSL` in `post.ts`: in the
+resolve pass, or in the march shader when there are no float targets), else dark tinted gradients band.
 
-4D cues: sky tinted by absolute W (`wHue`; rarely visible now that there is a ceiling), W grid lines on
-the floor only when the slice is tilted, creatures near but not in your slice glow pink (+W, "ana") /
+4D cues: terrain (faces and edge lines) and sky tinted by the absolute W of each point (`wHue`: grey at
+w = 0, green kata, amber ana, full strength at |w| = 4; not pink/blue, which mean ana/kata relative to
+you): a tilted slice shows as a colour gradient (this replaced W grid lines on the floor), creatures near but not in your slice glow pink (+W, "ana") /
 blue (−W, "kata"), bullets glow along a tapered trail that shows direction and speed even with time frozen; trails are visual
 only, never in a distance function, so they can't be hit and don't block sight (the glows are deliberately smooth, not cel shaded); enemy cut faces
 hatched.

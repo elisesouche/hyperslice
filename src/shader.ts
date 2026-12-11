@@ -1,3 +1,4 @@
+import { DITHER_GLSL } from './post';
 import { BLOB, BODY, BULLET_R, BULLET_TRAIL, CEILING_Y, CREATURE, SENTINEL, STRIDER } from './sdf';
 
 /*
@@ -121,9 +122,16 @@ vec4 toWorld(vec3 x) {
   return uCamPos + uSliceR * x.x + UP * x.y + uSliceF * x.z;
 }
 
-// Colour keyed to the absolute W coordinate: the world's "depth hue".
+${DITHER_GLSL}
+// Absolute-W colour ramp ("where am I in W"): terrain and sky are tinted by it.
+// Grey at w = 0, green going kata, amber going ana, stronger with distance (full at |w| = 4).
+// Deliberately not pink/blue: those mean ana/kata *relative to you* (glows, cut faces).
+// A tilted slice shows up as a colour gradient.
+const vec3 W_KATA_TINT = vec3(0.25, 1.25, 0.45);
+const vec3 W_ANA_TINT = vec3(1.45, 0.75, 0.12);
 vec3 wHue(float w) {
-  return 0.6 + 0.4 * cos(6.28318 * (w / 9.0 + vec3(0.0, 0.33, 0.67)));
+  float a = pow(clamp(abs(w) / 4.0, 0.0, 1.0), 0.7);
+  return mix(vec3(0.9), w < 0.0 ? W_KATA_TINT : W_ANA_TINT, a);
 }
 const vec3 ANA = vec3(1.0, 0.35, 0.65);   // +W side
 const vec3 KATA = vec3(0.25, 0.75, 1.0);  // -W side
@@ -380,31 +388,25 @@ float softShadow(vec3 ro, vec3 rd) {
   return clamp(res, 0.0, 1.0);
 }
 
-float gridLine(float v, float width) {
-  float fw = max(fwidth(v), 1e-4);
-  float g = abs(fract(v + 0.5) - 0.5);
-  return 1.0 - smoothstep(width, width + fw * 1.5, g);
-}
 
 // --- Cel palette (linear RGB; gamma is applied at the end) ---
-// Terrain is near-black in three flat bands, enemies are white in two, the sky is flat grey.
+// Terrain is near-black in two flat bands (tinted by W), enemies are white in two, the sky is flat grey.
+// Terrain had a third, darker band; with the W tint its thin ring around every shadow read as banding.
 const vec3 SKY = vec3(0.42, 0.42, 0.44);
 const vec3 FOG = vec3(0.018, 0.018, 0.022);   // distance fog: keeps far terrain dark
-const vec3 TERRAIN_SHADOW = vec3(0.0015, 0.0015, 0.002);
-const vec3 TERRAIN_MID = vec3(0.005, 0.005, 0.006);
+const vec3 TERRAIN_SHADE = vec3(0.0045, 0.0045, 0.0055); // light enough for the W tint to read in shade
 const vec3 TERRAIN_LIT = vec3(0.011, 0.011, 0.013);
 const vec3 TERRAIN_EDGE = vec3(0.09, 0.09, 0.10);   // silhouette/crease lines on terrain
+const float TERRAIN_TINT = 0.85;      // how much of wHue goes into terrain (0 = grey)
+const float TERRAIN_TINT_GAIN = 2.2;  // brightens tinted terrain so the hue reads on near-black
 const vec3 ENEMY_LIT = vec3(1.0);
 const vec3 ENEMY_SHADOW = vec3(0.70, 0.70, 0.73);
 const vec3 INK = vec3(0.0);                          // outlines around enemies
 const vec3 PLAYER_BULLET = vec3(0.55, 1.0, 1.0);
 const vec3 ENEMY_BULLET = vec3(1.0, 0.45, 0.08);
 
-// Light quantised into flat bands, with a narrow blend at each step so the band
+// Light quantised into two flat bands, with a narrow blend at the step so the band
 // boundaries come out antialiased instead of stair-stepped.
-vec3 bands3(float l, vec3 lo, vec3 mid, vec3 hi) {
-  return mix(mix(lo, mid, smoothstep(0.06, 0.10, l)), hi, smoothstep(0.42, 0.48, l));
-}
 vec3 bands2(float l, vec3 lo, vec3 hi) { return mix(lo, hi, smoothstep(0.42, 0.48, l)); }
 
 vec3 sky(vec3 rd) {
@@ -426,6 +428,7 @@ void main() {
   // ray hits is just the approach to the surface it hits, so it does not count.
   bool inRun = false; int runId = -1; float runMin = 1e9;
   float edgePx = 1e9; int edgeId = -1; int contactId = -2;
+  bool lastNear = false;
 
   for (int s = 0; s < 110; s++) {
     vec3 x = rd * t;
@@ -437,6 +440,7 @@ void main() {
     if (de < ds) { ds = de; sid = ID_ENEMY + eid; }
     float r = ds / (px * max(t, 0.05));
     bool near = r < 2.0;
+    lastNear = near;
     if (inRun && (!near || sid != runId)) {
       // Switching surface while still grazing = a contact (where two surfaces meet).
       // Its sampled minimum is noisy (dashed lines), so it is measured exactly at the hit.
@@ -454,6 +458,11 @@ void main() {
     t += d * (near ? 0.6 : 0.92); // finer steps while grazing, to find the closest approach
     if (t > 90.0) break;
   }
+  // Out of steps while still within 2 px of a surface: at shallow angles the march converges
+  // slowly (each step only gets ~0.6 sin(angle) closer) and can run out before the hit threshold.
+  // That is a hit, not a silhouette: otherwise the unfinished run below fills the whole
+  // grazing area with edge colour.
+  if (!hit && lastNear && t <= 90.0) hit = true;
   if (!hit) {
     id = -1;
     if (inRun && runMin < edgePx) { edgePx = runMin; edgeId = runId; }
@@ -467,6 +476,7 @@ void main() {
   bool isTerrain = hit && id < ID_ENEMY;
   float fog = hit ? 1.0 - exp(-0.0002 * t * t) : 1.0;
   float inner = 0.0; // inner half of an enemy's outline (rim), see below
+  vec3 wTint = vec3(1.0); // terrain W tint at the hit, also applied to its edge lines
 
   if (hit) {
     vec3 x = rd * t;
@@ -478,14 +488,9 @@ void main() {
     float l = dif * sh;
 
     if (isTerrain) {
-      col = bands3(l, TERRAIN_SHADOW, TERRAIN_MID, TERRAIN_LIT);
-      if (id == ID_FLOOR) {
-        // No ground grid, except W lines that only appear when your slice is tilted:
-        // a direct cue for rotation.
-        float tilt = length(uSliceN.xyz); // 0 when your slice is untilted
-        float gw = gridLine(p.w, 0.02) * smoothstep(0.03, 0.2, tilt);
-        col = mix(col, wHue(p.w + 4.5) * 0.35, gw);
-      }
+      // Tinted by the world W of the point: the colour tells where in W a surface is.
+      wTint = mix(vec3(1.0), wHue(p.w), TERRAIN_TINT) * TERRAIN_TINT_GAIN;
+      col = bands2(l, TERRAIN_SHADE, TERRAIN_LIT) * wTint;
     } else if (id >= ID_BULLET) {
       col = bulletIsPlayers(id - ID_BULLET) ? PLAYER_BULLET : ENEMY_BULLET;
     } else {
@@ -520,7 +525,7 @@ void main() {
   float line = 1.0 - smoothstep(0.6, 1.4, edgePx);
   bool inkLine = isEnemy || (edgeId >= ID_ENEMY && edgeId < ID_BULLET);
   if (inkLine) col = mix(col, INK, line);
-  else if (!(hit && id >= ID_BULLET)) col = mix(col, mix(TERRAIN_EDGE, FOG, fog * 0.5), line);
+  else if (!(hit && id >= ID_BULLET)) col = mix(col, mix(TERRAIN_EDGE * wTint, FOG, fog * 0.5), line);
   col = mix(col, INK, inner);
 
   // Glows (deliberately not cel shaded): creatures and bullets near — but not in — our
@@ -565,6 +570,10 @@ void main() {
   col = mix(col, vec3(0.35, 0.02, 0.05), uDeath * 0.7);
 
   // Alpha carries the hit distance (for reprojection in the accumulation pass; needs a float target).
-  gl_FragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(0.4545)), hit ? t : 1000.0);
+  col = pow(clamp(col, 0.0, 1.0), vec3(0.4545));
+#ifdef DITHER_OUTPUT
+  col = dither8(col); // 8-bit march target (no float targets): dither here, else in the resolve pass
+#endif
+  gl_FragColor = vec4(col, hit ? t : 1000.0);
 }
 `;

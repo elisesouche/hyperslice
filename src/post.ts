@@ -108,13 +108,27 @@ void main() {
 }
 `;
 
+/**
+ * Dither added before an 8-bit write: triangular noise of ±1 LSB (interleaved gradient noise, static
+ * per pixel so it doesn't shimmer). Dark W-tinted gradients (fog, glows) otherwise band, and each
+ * channel steps at a different place, so the bands come out coloured.
+ */
+export const DITHER_GLSL = /* glsl */ `
+vec3 dither8(vec3 c) {
+  float a = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float b = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(17.0, 31.0), vec2(0.06711056, 0.00583715))));
+  return c + (a - b) / 255.0;
+}
+`;
+
 /** Display: normalise the accumulated sum. */
 export const resolveFragment = /* glsl */ `
 uniform sampler2D tInput;
 varying vec2 vUv;
+${DITHER_GLSL}
 void main() {
   vec4 acc = texture2D(tInput, vUv);
-  gl_FragColor = vec4(acc.rgb / max(acc.a, 1e-4), 1.0);
+  gl_FragColor = vec4(dither8(acc.rgb / max(acc.a, 1e-4)), 1.0);
 }
 `;
 

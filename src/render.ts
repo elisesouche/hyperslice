@@ -166,6 +166,8 @@ export class SliceRenderer {
     });
     // Sums of samples need a float target; without one, fall back to a plain upscale.
     this.upsample = this.renderer.extensions.has('EXT_color_buffer_float');
+    // Without float targets the march writes straight to 8 bits: dither there (see DITHER_GLSL).
+    if (!this.upsample) this.material.defines = { DITHER_OUTPUT: '' };
     this.outMaterial = new ShaderMaterial({
       vertexShader: fullscreenVertex,
       fragmentShader: this.upsample ? resolveFragment : copyFragment,
