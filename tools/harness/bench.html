@@ -6,7 +6,7 @@ import { bulletScene } from './bullets.js';
 const log = (s) => document.getElementById('log').textContent += s + '\n';
 try {
   const canvas = document.getElementById('c');
-  const game = new Game(); const r = new SliceRenderer(canvas);
+  const game = new Game(1 /* arena: reference views and numbers are for it */); const r = new SliceRenderer(canvas);
   r.renderer.setPixelRatio(1);
   const gl = r.renderer.getContext(); const px = new Uint8Array(4);
   game.timeScale = 1; // "moving": no accumulation shortcut

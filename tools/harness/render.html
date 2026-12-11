@@ -9,7 +9,7 @@ import { rotatePair } from '../../src/math4d.ts';
 const log = (s) => document.getElementById('log').textContent += s + '\n';
 try {
   const canvas = document.getElementById('c');
-  const game = new Game();
+  const game = new Game(1 /* arena: reference views and numbers are for it */);
   const r = new SliceRenderer(canvas);
   r.renderer.debug.onShaderError = (gl, prog, vs, fs) => log('SHADER ERROR\n' + gl.getShaderInfoLog(fs) + gl.getProgramInfoLog(prog));
   { const gl0 = r.renderer.getContext(); log("MAX_FRAGMENT_UNIFORM_VECTORS=" + gl0.getParameter(gl0.MAX_FRAGMENT_UNIFORM_VECTORS)); }

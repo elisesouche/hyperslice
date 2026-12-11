@@ -122,7 +122,7 @@ BOTS.dodger = (g, i, s) => BOTS.hunter(g, i, s, { dodge: true });
  */
 export function run(bot, seed, { maxReal = 120, onFrame } = {}) {
   Math.random = seeded(seed);
-  const game = new Game();
+  const game = new Game(1 /* arena: reference views and numbers are for it */);
   const input = new FakeInput();
   const st = { frame: 0, stuck: 0, stuckAt: [], shots: 0, enemyShots: 0, visFrames: 0, timeSum: 0, events: [], death: null };
   const fmt = (v) => `(${v.x.toFixed(1)},${v.z.toFixed(1)},w${v.w.toFixed(1)})`;

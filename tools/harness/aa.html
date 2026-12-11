@@ -6,7 +6,7 @@ import { SliceRenderer } from '../../src/render.ts';
 const log = (s) => document.getElementById('log').textContent += s + '\n';
 try {
   const canvas = document.getElementById('c');
-  const game = new Game(); const r = new SliceRenderer(canvas);
+  const game = new Game(1 /* arena: reference views and numbers are for it */); const r = new SliceRenderer(canvas);
   r.renderer.debug.onShaderError = (gl, prog, vs, fs) => log('SHADER ERROR ' + gl.getShaderInfoLog(fs));
   r.renderer.setPixelRatio(1); r.renderScale = 0.5; r.resize(1280, 720);
   game.player.pos.set(-3, 0, -9, 0); game.player.pitch = -0.25;

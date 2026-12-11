@@ -43,8 +43,9 @@ Replace it with enemy kinds that each follow one clear rule the player can learn
 
 There is one hand-placed test arena (`buildArena()` in `src/level.ts`): a box with a few
 scattered 4D primitives and 6 enemy spawns. `LEVELS` (same file) lists the levels in order; the
-pause menu (Esc) has a button per level and clearing one loads the next. All five entries are the
-arena for now. We need real levels:
+pause menu (Esc) has a button per level and clearing one loads the next. Level 1 is `buildDemo()`
+(four beats: a strider in your slice, a gate whose doorway slides with W, a sweeping sentinel, a
+blob next to a W-twisting ribbon plus a strider hidden kata); the rest are still the arena. We need real levels:
 
 - Short levels (roughly 10–30 s of game time, 2–5 enemies), one or two ideas each.
 - Geometry decides where W and tilt can take you: obstacles that only exist at some W, paths that

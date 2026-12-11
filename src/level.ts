@@ -137,6 +137,78 @@ function buildArena(): Level {
   };
 }
 
+/**
+ * Demo level: one hall along +Z, four beats, each showing one idea. ~30 s of game time.
+ *
+ *  1. Entry (z < 0): a strider in your slice behind low cover. Shoot it; time only runs when you move.
+ *  2. The gate (z = 1): a floor-to-ceiling wall rotated in XW, so its doorway slides sideways as you
+ *     move through W. At w = 0 the doorway is a thin slit of light at the right end; ana opens it
+ *     toward the middle (centre x = 6.5 - 1.5 w), kata pushes it out of the hall. The geometry tells
+ *     you which way to go before you commit.
+ *  3. Behind the gate, a sentinel sweeps its slice: read the ring phase, cross when it points away.
+ *  4. The far room: a blob (tilt to see its cut, then shoot) by a ribbon that turns with W, and a
+ *     strider waiting kata (w = -2.5), visible only as a halo until you get close.
+ */
+function buildDemo(): Level {
+  const X = 6, Z = 18, W = 4;
+  const H = 4;
+  // Gate: two walls rotated in XW by atan(1.5). An XW rotation keeps the Z thickness and shifts the
+  // walls' X edges by -tan(a) per metre of W, so the gap between them (the doorway) slides with W.
+  const gateA = Math.atan(1.5);
+  const gateC = Math.cos(gateA);
+  const doorX = 6.5, doorHalf = 0.8; // doorway centre at w = 0, half width
+  const gateHX = 8, gateHW = 30; // long enough in W to cover the hall for every w in bounds
+  /** A gate wall whose edge on the doorway side sits at x = `edge` in the w = 0 slice. */
+  const gate = (edge: number, side: 1 | -1) =>
+    prim(PrimType.HyperBox, v4(edge + (side * gateHX) / gateC, 2.5, 1, 0), v4(gateHX, 2.5, 0.4, gateHW), [
+      ['xw', gateA],
+    ]);
+
+  const prims: Prim[] = [
+    // --- Bounding walls ---
+    prim(PrimType.HyperBox, v4(X + 0.5, H, 0, 0), v4(0.5, H, Z + 1, W + 1)),
+    prim(PrimType.HyperBox, v4(-X - 0.5, H, 0, 0), v4(0.5, H, Z + 1, W + 1)),
+    prim(PrimType.HyperBox, v4(0, H, Z + 0.5, 0), v4(X + 1, H, 0.5, W + 1)),
+    prim(PrimType.HyperBox, v4(0, H, -Z - 0.5, 0), v4(X + 1, H, 0.5, W + 1)),
+    prim(PrimType.HyperBox, v4(0, H, 0, W + 0.5), v4(X + 1, H, Z + 1, 0.5)),
+    prim(PrimType.HyperBox, v4(0, H, 0, -W - 0.5), v4(X + 1, H, Z + 1, 0.5)),
+
+    // --- Beat 1: low cover, the same in every slice ---
+    prim(PrimType.HyperBox, v4(-2.5, 0.6, -9, 0), v4(1.5, 0.6, 0.35, W + 1)),
+    prim(PrimType.HyperBox, v4(3, 0.6, -7, 0), v4(1.2, 0.6, 0.35, W + 1)),
+
+    // --- Beat 2: the sliding gate (left wall ends at the doorway, right wall starts after it) ---
+    gate(doorX - doorHalf, -1),
+    gate(doorX + doorHalf, 1),
+
+    // --- Beats 3-4: cover behind the gate ---
+    // A pillar centred ana: it swells as you come through the doorway, cover from the sentinel.
+    prim(PrimType.Pillar, v4(1, 3, 4.5, 2.5), v4(1.1, 3, 0, 0)),
+    // A ribbon that turns with W: where it shields you depends on your W.
+    prim(PrimType.TwistBox, v4(0, 2.5, 10, 0), v4(2.6, 2.5, 0.3, W + 1), [], [0, 0.4]),
+    // The hidden strider's cover, only present around w = -2.5.
+    prim(PrimType.Pillar, v4(3, 3, 14, -2.5), v4(1.0, 3, 0, 0)),
+  ];
+
+  const enemies: EnemySpawn[] = [
+    // Beat 1: in your slice, straight ahead.
+    { kind: 'strider', pos: v4(1, 0, -3, 0), normal: v4(0, 0, 0, 1) },
+    // Beat 3: in the doorway's W band, off to the left.
+    { kind: 'sentinel', pos: v4(-3, 0, 7, 2), normal: normalXZW(0.6, 0, 1) },
+    // Beat 4: blob guarding the ribbon, starting tilted away so its cut is readable at first.
+    { kind: 'blob', pos: v4(-3, 0, 13, 2.5), normal: normalXZW(0.5, 0, 1) },
+    // Beat 4: hidden kata behind the far pillar.
+    { kind: 'strider', pos: v4(3.5, 0, 16, -2.5), normal: v4(0, 0, 0, 1) },
+  ];
+
+  return {
+    prims,
+    enemies,
+    playerPos: v4(0, 0, -16, 0),
+    bounds: { x: X, z: Z, w: W },
+  };
+}
+
 export interface LevelEntry {
   name: string;
   build: () => Level;
@@ -144,11 +216,11 @@ export interface LevelEntry {
 
 /**
  * Every level, in play order (clearing one moves on to the next). Picked from the menu (Esc).
- * Placeholders for now: they are all the arena until real level design lands (TODO.md).
+ * Levels 3-5 are placeholders (the arena) until real level design lands (TODO.md).
  */
 export const LEVELS: LevelEntry[] = [
+  { name: 'demo', build: buildDemo },
   { name: 'arena', build: buildArena },
-  { name: 'level 2', build: buildArena },
   { name: 'level 3', build: buildArena },
   { name: 'level 4', build: buildArena },
   { name: 'level 5', build: buildArena },
