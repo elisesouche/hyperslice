@@ -29,6 +29,11 @@ renderer.renderer.debug.onShaderError = (gl, program, vs, fs) => {
   showFatal(`Shader failed to compile:\n${log}`);
 };
 const hud = new Hud();
+// Picking a level on the menu starts it right away (the click is a user gesture, so it can lock the pointer).
+hud.onPickLevel = (index) => {
+  game.loadLevel(index);
+  canvas.requestPointerLock();
+};
 const help = document.getElementById('help')!;
 
 const dynres = new DynamicResolution();

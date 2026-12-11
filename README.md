@@ -19,6 +19,7 @@ npm run dev          # http://localhost:5173
 | Q / E (A / E on AZERTY) | slide through W (kata / ana) |
 | R / F | tilt your slice into W |
 | click | shoot (bullets stay in your slice) |
+| Esc | pause menu: pick a level there (clearing a level moves on to the next) |
 | - / + | maximum render resolution (resolution adapts automatically below it to keep ~60 fps) |
 | U | toggle the debug overlay (status line, time bar, slice compass, help) — hidden by default |
 | H | toggle the help panel (inside the debug overlay) |
@@ -26,7 +27,7 @@ npm run dev          # http://localhost:5173
 
 ## How it works
 
-- `src/level.ts` — the level as data: 4D primitives + enemy spawns.
+- `src/level.ts` — levels as data (4D primitives + enemy spawns) and `LEVELS`, the ordered level list.
 - `src/shader.ts` — raymarches the 4D distance field along the player's hyperplane, in 3D slice coordinates.
   Uniform budget must stay under 224 vectors (WebGL2 minimum; hardened Firefox enforces it).
 - `src/render.ts` — each frame, culls primitives that miss the slice and turns the rest into affine maps slice → 4D;

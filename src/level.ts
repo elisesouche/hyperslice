@@ -70,7 +70,8 @@ function normalXZW(x: number, z: number, w: number): Vector4 {
   return v4(x, 0, z, w).normalize();
 }
 
-export function buildLevel(): Level {
+/** The first arena: every primitive type, all three enemy kinds. */
+function buildArena(): Level {
   const X = 14, Z = 14, W = 6;
   const H = 4; // wall half-height
   const prims: Prim[] = [
@@ -135,3 +136,20 @@ export function buildLevel(): Level {
     bounds: { x: X, z: Z, w: W },
   };
 }
+
+export interface LevelEntry {
+  name: string;
+  build: () => Level;
+}
+
+/**
+ * Every level, in play order (clearing one moves on to the next). Picked from the menu (Esc).
+ * Placeholders for now: they are all the arena until real level design lands (TODO.md).
+ */
+export const LEVELS: LevelEntry[] = [
+  { name: 'arena', build: buildArena },
+  { name: 'level 2', build: buildArena },
+  { name: 'level 3', build: buildArena },
+  { name: 'level 4', build: buildArena },
+  { name: 'level 5', build: buildArena },
+];

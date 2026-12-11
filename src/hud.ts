@@ -1,5 +1,6 @@
 import { Game } from './game';
 import { Action, Layout } from './layout';
+import { LEVELS } from './level';
 import { dist4, sliceAngle } from './math4d';
 import { BODY } from './sdf';
 
@@ -35,17 +36,29 @@ export class Hud {
     this.setVisible(!this.visible);
   }
 
+  /** Called when the player picks a level on the menu. */
+  onPickLevel: (index: number) => void = () => {};
+
+  constructor() {
+    // The level buttons are rebuilt with the menu's HTML, so listen on the container.
+    this.message.addEventListener('click', (e) => {
+      const button = (e.target as HTMLElement).closest<HTMLElement>('[data-level]');
+      if (button) this.onPickLevel(Number(button.dataset.level));
+    });
+  }
+
   update(game: Game, locked: boolean, renderScale: number, maxScale: number): void {
-    if (game.state === 'dead') this.show('SLICED', 'click to retry');
-    else if (game.state === 'won') this.show('CLEARED', 'every slice is empty · click to play again');
-    else if (!locked) this.show('HYPERSLICE', '4d prototype · click to play');
+    const next = LEVELS[(game.levelIndex + 1) % LEVELS.length].name;
+    if (game.state === 'dead') this.show('SLICED', `${game.levelName} · click to retry`);
+    else if (game.state === 'won') this.show('CLEARED', `every slice is empty · click for ${next}`);
+    else if (!locked) this.show('HYPERSLICE', '4d prototype · click to play', this.levelList(game.levelIndex));
     else this.message.style.display = 'none';
 
     if (!this.visible) return;
     const p = game.player;
     const alive = game.enemies.filter((e) => e.alive).length;
     this.info.textContent =
-      `w ${p.pos.w.toFixed(2)}   tilt ${game.tiltDegrees().toFixed(0)}°   ` +
+      `${game.levelName}   w ${p.pos.w.toFixed(2)}   tilt ${game.tiltDegrees().toFixed(0)}°   ` +
       `enemies ${alive}/${game.enemies.length}   res ${Math.round(renderScale * 100)}% (max ${Math.round(maxScale * 100)}%)`;
     this.timeFill.style.width = `${(game.timeScale * 100).toFixed(1)}%`;
     this.drawCompass(game);
@@ -66,10 +79,18 @@ export class Hud {
     ].join('<br />');
   }
 
-  /** Menu / death / win screen: title + subtitle on a dimmed view. */
-  private show(title: string, sub: string): void {
+  /** Level switcher on the pause menu: one button per level, the current one highlighted. */
+  private levelList(current: number): string {
+    const buttons = LEVELS.map(
+      (l, i) => `<button data-level="${i}"${i === current ? ' class="current"' : ''}>${l.name}</button>`,
+    );
+    return `<nav id="levels">${buttons.join('')}</nav>`;
+  }
+
+  /** Menu / death / win screen: title + subtitle (+ extra HTML) on a dimmed view. */
+  private show(title: string, sub: string, extra = ''): void {
     this.message.style.display = 'flex';
-    const html = `<h1>${title}</h1><p>${sub}</p>`;
+    const html = `<h1>${title}</h1><p>${sub}</p>${extra}`;
     if (this.message.innerHTML !== html) this.message.innerHTML = html;
   }
 
