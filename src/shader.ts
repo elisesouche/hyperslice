@@ -581,7 +581,7 @@ void main() {
         // R is a typical radius per kind (thin legs get a slightly thick rim; fine).
         float c = clamp(dot(n, -rd), 0.0, 1.0);
         float insidePx = CREATURE_RIM[enemyKind(ei)] * uEnemyState[ei].y * c * c * 0.5 / (px * t);
-        inner = 1.0 - smoothstep(0.3, 1.1, insidePx);
+        inner = 1.0 - smoothstep(0.5, 1.5, insidePx);
       }
       if (uEnemyState[ei].z > 0.5 && sin(uTime * 12.0) > 0.0) col = mix(col, vec3(1.0, 0.4, 0.1), 0.45);
       col = mix(col, vec3(1.0), clamp(uEnemyState[ei].x, 0.0, 1.0));
@@ -590,7 +590,7 @@ void main() {
   }
 
   // Outlines: black ink for anything involving an enemy, light lines for terrain.
-  float line = 1.0 - smoothstep(0.6, 1.4, edgePx);
+  float line = 1.0 - smoothstep(1.0, 1.8, edgePx);
   bool inkLine = isEnemy || (edgeId >= ID_ENEMY && edgeId < ID_BULLET);
   if (inkLine) col = mix(col, INK, line);
   else if (!(hit && id >= ID_BULLET)) col = mix(col, mix(TERRAIN_EDGE * wTint, FOG, fog * 0.5), line);
