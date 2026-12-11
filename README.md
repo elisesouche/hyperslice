@@ -17,7 +17,7 @@ npm run dev          # http://localhost:5173
 |---|---|
 | WASD (ZQSD on AZERTY) / mouse | move / look inside your slice |
 | Q / E (A / E on AZERTY) | slide through W (kata / ana) |
-| R / F | tilt your slice into W |
+| R / F | tilt your slice into W, around what you aim at |
 | click | shoot (bullets stay in your slice) |
 | Esc | pause menu: pick a level there (clearing a level moves on to the next) |
 | - / + | maximum render resolution (resolution adapts automatically below it to keep ~60 fps) |

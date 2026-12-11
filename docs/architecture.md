@@ -40,6 +40,11 @@ runs in **real time**; it produces an "activity" value that drives `timeScale` (
 moving; shooting gives a short boost). Everything else (`simulate`: enemies, bullets) runs on
 `realDt * timeScale`. The game freezes while the pointer isn't locked.
 
+Slice tilt pivots about the point under the crosshair (`aimDistance`, ≤ 10 m), not about the player: the
+player is shifted along the new normal so that point stays in the slice, so tilting shows a cut of what you
+aim at. Its rate is capped so the shift never exceeds the ana/kata speed (far targets tilt slower), otherwise
+tilting would be a fast way to travel in W.
+
 Enemy AI (`updateEnemy`, details in enemies.md): dormant until close or it sees you. **Striders** (placeholder
 movement) turn their slice to contain you and align with yours, keep ~5 m and strafe. **Blobs** turn their slice
 toward yours at 15°/s and drift toward you inside it. **Sentinels** stand still while their slice sweeps. An enemy

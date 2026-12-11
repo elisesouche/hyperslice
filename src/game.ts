@@ -97,6 +97,8 @@ export type GameState = 'playing' | 'dead' | 'won';
 const PLAYER_SPEED = 4;
 const W_SPEED = 2.5;
 const TILT_SPEED = 0.9;
+/** Tilt pivots about the aimed point up to this far (m); beyond, about a point this far ahead. */
+const TILT_PIVOT_MAX = 10;
 const MOUSE_SENS = 0.0022;
 const PLAYER_BULLET_SPEED = 28;
 const ENEMY_BULLET_SPEED = 7;
@@ -105,7 +107,7 @@ const ACTIVATE_DIST = 11;
 const SENTINEL_SWEEP = 0.5;
 /** A bullet kills a blob only when fired from a slice tilted more than this from the blob's (rad). */
 const BLOB_MIN_ANGLE = (20 * Math.PI) / 180;
-/** How fast a blob turns its slice toward yours (15°/s; the player tilts at ~52°/s). */
+/** How fast a blob turns its slice toward yours (15°/s; the player tilts at up to ~52°/s, slower for far targets). */
 const BLOB_TURN = (15 * Math.PI) / 180;
 
 export class Game {
@@ -198,7 +200,16 @@ export class Game {
     p.pos.addScaledVector(p.normal, wIn * W_SPEED * dt);
 
     const tiltIn = (input.down('tiltUp') ? 1 : 0) - (input.down('tiltDown') ? 1 : 0);
-    rotatePair(p.forward, p.normal, tiltIn * TILT_SPEED * dt);
+    if (tiltIn !== 0) {
+      // Tilt pivots about the point under the crosshair, not about you: shift along the new normal
+      // so that point stays in your slice, and you see what you aim at as a tilted cut. The shift
+      // never outruns ana/kata (W_SPEED): far targets tilt slower, so tilting is no way to travel.
+      const dist = this.aimDistance();
+      const pivot = p.eye().addScaledVector(p.camForward(), dist);
+      const rate = Math.min(TILT_SPEED, W_SPEED / Math.max(dist, 1e-3));
+      rotatePair(p.forward, p.normal, tiltIn * rate * dt);
+      p.pos.addScaledVector(p.normal, pivot.sub(p.pos).dot(p.normal));
+    }
 
     orthonormalizeXZW(p.forward, p.right, p.normal);
     this.collide(p.pos, 0.4);
@@ -212,6 +223,23 @@ export class Game {
 
     const mouseMag = Math.hypot(dx, dy);
     return move.length() + Math.abs(wIn) + Math.abs(tiltIn) * 0.8 + Math.min(0.3, mouseMag * 0.004);
+  }
+
+  /** Distance to whatever is under the crosshair (world or enemy), capped at TILT_PIVOT_MAX. */
+  private aimDistance(): number {
+    const p = this.player;
+    const eye = p.eye();
+    const dir = p.camForward();
+    const q = new Vector4();
+    let t = 0;
+    for (let i = 0; i < 64 && t < TILT_PIVOT_MAX; i++) {
+      q.copy(eye).addScaledVector(dir, t);
+      let d = worldSDF(q, this.level.prims, true);
+      for (const e of this.enemies) if (e.alive) d = Math.min(d, creatureSDF(q, e));
+      if (d < 0.02) break;
+      t += d;
+    }
+    return Math.min(t, TILT_PIVOT_MAX);
   }
 
   private firePlayer(): void {
