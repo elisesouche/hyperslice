@@ -25,6 +25,9 @@ void main() {
  * falls off screen. Moving history is clamped to the colours around the pixel in the
  * current frame (so moving creatures don't leave ghosts) and its weight is capped (so it
  * keeps updating). Where there is no history, the pixel is seeded with a bilinear upscale.
+ *
+ * Pixels the raymarch marked as showing a bullet (negative alpha) take no history at all, moving or
+ * not: bullets move, so any history smears them.
  */
 export const accumulateFragment = /* glsl */ `
 uniform sampler2D tPrev;
@@ -76,11 +79,14 @@ void main() {
   vec4 seed = vec4(texture2D(tCur, vUv).rgb, 1.0) * SEED_WEIGHT;
 
   if (uReset > 0.5) { gl_FragColor = seed; return; }
+  // Bullets in this pixel: this frame only.
+  vec2 near = floor(lc - uJitter);
+  float a = cur(near).a;
+  if (a < 0.0) { gl_FragColor = acc; return; }
   if (uMoving < 0.5) { gl_FragColor = acc + texture2D(tPrev, vUv) * uDecay; return; }
 
   // Reproject: this pixel's hit point, from the nearest low-res sample's distance.
-  vec2 near = floor(lc - uJitter);
-  float t = cur(near).a;
+  float t = a;
   vec2 uv = (gl_FragCoord.xy * 2.0 - uOutSize) / uOutSize.y;
   vec3 rd = normalize(uCamF3 * 1.5 + vec3(1.0, 0.0, 0.0) * uv.x + uCamU3 * uv.y);
   vec4 p = uEye + uRight * (rd.x * t) + UP * (rd.y * t) + uFwd * (rd.z * t);

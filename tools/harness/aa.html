@@ -8,27 +8,45 @@ try {
   const canvas = document.getElementById('c');
   const game = new Game(1 /* arena: reference views and numbers are for it */); const r = new SliceRenderer(canvas);
   r.renderer.debug.onShaderError = (gl, prog, vs, fs) => log('SHADER ERROR ' + gl.getShaderInfoLog(fs));
-  r.renderer.setPixelRatio(1); r.renderScale = 0.5; r.resize(1280, 720);
+  r.renderer.setPixelRatio(1); r.resize(1280, 720);
   game.player.pos.set(-3, 0, -9, 0); game.player.pitch = -0.25;
   // crop helper: region (x,y,w,h) of the 1280x720 output, shown at 2x without smoothing
-  const crop = (label) => {
+  const crop = (label, x = 60, y = 330) => {
     const img = new Image(); img.src = canvas.toDataURL();
     return new Promise(res => img.onload = () => {
       const c2 = document.createElement('canvas'); c2.width = 640; c2.height = 360;
       const g = c2.getContext('2d'); g.imageSmoothingEnabled = false;
-      g.drawImage(img, 60, 330, 320, 180, 0, 0, 640, 360);
+      g.drawImage(img, x, y, 320, 180, 0, 0, 640, 360);
       const d = document.createElement('div'); d.style.display='inline-block'; d.style.margin='2px';
       d.append(label, document.createElement('br'), c2); document.getElementById('out').append(d); res();
     });
   };
   game.timeScale = 0.03;
-  r.render(game); await crop('moving: half-res, bilinear upscale');
+  r.render(game); await crop('moving: single frame');
   for (let i = 0; i < 20; i++) r.render(game);
-  await crop('still: 20 frames upsampled to full res');
+  await crop('still: 20 jittered frames accumulated');
   // Strafe into the same final position over 30 frames with time running: temporal AA.
   game.timeScale = 1;
   for (let i = 0; i <= 30; i++) { game.player.pos.x = -3.9 + 0.03 * i; r.render(game); }
   await crop('walking: 30 frames reprojected (TAA)');
+  // A bullet crossing the view: moving things must not smear. Time crawling with the camera
+  // still, then while strafing; the accumulation must not keep the bullet's old positions.
+  const bulletRun = async (label, strafe) => {
+    game.reset(); game.player.pitch = 0; game.timeScale = strafe ? 1 : 0.03;
+    const eye = game.player.eye(), R = game.player.right.clone(), F = game.player.forward.clone();
+    const start = eye.clone().addScaledVector(F, 3).addScaledVector(R, -0.6);
+    const bl = { pos: start.clone(), vel: R.clone().multiplyScalar(8), owner: 'enemy', life: 5, age: 1 };
+    game.bullets = [bl];
+    const p0 = game.player.pos.clone();
+    for (let i = 0; i <= 30; i++) {
+      bl.pos.copy(start).addScaledVector(R, 0.02 * i);
+      if (strafe) game.player.pos.copy(p0).addScaledVector(R, 0.01 * i);
+      r.render(game);
+    }
+    await crop(label, 480, 270);
+  };
+  await bulletRun('bullet crossing, time crawling: 30 frames', false);
+  await bulletRun('bullet crossing while strafing: 30 frames', true);
   log('done');
 } catch (err) { log('ERR ' + err.stack); }
 </script></body></html>

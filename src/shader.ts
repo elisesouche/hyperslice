@@ -609,6 +609,10 @@ void main() {
   // direction and speed at a glance, even with time frozen. Like the glows it is only drawn here,
   // never marched, so it is see-through, cannot be hit and costs one closest approach per bullet.
   // Parts of the trail far from our slice in W fade out like everything else.
+  // bulletMark: how much bullets show in this pixel. The accumulation pass keeps no history where
+  // they do: bullets move, and reprojected or still-frame history would smear them. The trail lies
+  // over where the bullet just was, so the mark also covers last frame's position (no ghost).
+  float bulletMark = hit && id >= ID_BULLET ? 1.0 : 0.0;
   for (int i = 0; i < MAX_BULLETS; i++) {
     if (i >= uBulletCount) break;
     vec4 b = uBullet[i];
@@ -616,11 +620,13 @@ void main() {
     vec3 c = segmentApproach(vec4(0.0), vec4(rd * tVis, 0.0), vec4(b.xyz, abs(b.w)), bulletTrail(i));
     float taper = 1.0 - c.z;                // 1 at the head, 0 at the tail
     float dist = c.x - BULLET_R * taper;
-    col += bc * exp(-max(dist, 0.0) * 4.0) * 0.45 * (0.35 + 0.65 * taper);
+    float glowB = exp(-max(dist, 0.0) * 4.0) * 0.45 * (0.35 + 0.65 * taper);
+    col += bc * glowB;
     // Core: an antialiased tapered capsule, measured in pixels at its distance along the ray.
     float pxAt = px * max(c.y * tVis, 0.05);
     float core = clamp((TRAIL_R * taper - c.x) / pxAt + 0.5, 0.0, 1.0) * taper;
     col = mix(col, bc, core);
+    bulletMark = max(bulletMark, max(glowB, core));
   }
 
   // Frozen time: slight desaturation.
@@ -629,11 +635,13 @@ void main() {
 
   col = mix(col, vec3(0.35, 0.02, 0.05), uDeath * 0.7);
 
-  // Alpha carries the hit distance (for reprojection in the accumulation pass; needs a float target).
+  // Alpha carries the hit distance (for reprojection in the accumulation pass; needs a float target),
+  // stored as -(t + 1) where bullets show (no history there, see bulletMark).
   col = pow(clamp(col, 0.0, 1.0), vec3(0.4545));
 #ifdef DITHER_OUTPUT
   col = dither8(col); // 8-bit march target (no float targets): dither here, else in the resolve pass
 #endif
-  gl_FragColor = vec4(col, hit ? t : 1000.0);
+  float tOut = hit ? t : 1000.0;
+  gl_FragColor = vec4(col, bulletMark > 0.01 ? -(tOut + 1.0) : tOut);
 }
 `;
