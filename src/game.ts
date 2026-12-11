@@ -1,5 +1,5 @@
 import { Vector4 } from 'three';
-import { EnemyKind, Level, buildLevel } from './level';
+import { EnemyKind, LEVELS, Level } from './level';
 import { UP, dist4, flat, orthonormalizeXZW, rotatePair, rotateToward, sliceAngle, v4 } from './math4d';
 import { BODY, BULLET_R, CREATURE, Kind, STRIDER, bodySDF, creatureSDF, lineOfSight, worldGradient, worldSDF } from './sdf';
 import { Input } from './input';
@@ -109,7 +109,11 @@ const BLOB_MIN_ANGLE = (20 * Math.PI) / 180;
 const BLOB_TURN = (15 * Math.PI) / 180;
 
 export class Game {
-  level: Level;
+  level!: Level;
+  /** Index into `LEVELS`. */
+  levelIndex = 0;
+  /** Bumped on every level load (the renderer drops its history: the whole world changed). */
+  levelVersion = 0;
   player!: Player;
   enemies: Enemy[] = [];
   bullets: Bullet[] = [];
@@ -121,8 +125,19 @@ export class Game {
   deathFade = 0;
   private boost = 0;
 
-  constructor() {
-    this.level = buildLevel();
+  constructor(levelIndex = 0) {
+    this.loadLevel(levelIndex);
+  }
+
+  get levelName(): string {
+    return LEVELS[this.levelIndex].name;
+  }
+
+  /** Build level `index` (clamped to `LEVELS`) and start it. */
+  loadLevel(index: number): void {
+    this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
+    this.level = LEVELS[this.levelIndex].build();
+    this.levelVersion++;
     this.reset();
   }
 
@@ -142,7 +157,11 @@ export class Game {
       this.deathFade = Math.min(1, this.deathFade + realDt * 2);
       // Let the world settle in slow motion behind the overlay.
       this.simulate(realDt * 0.15);
-      if (input.consumeClick() || input.consumeCode('Space')) this.reset();
+      if (input.consumeClick() || input.consumeCode('Space')) {
+        // Cleared: on to the next level (the last one wraps to the first). Dead: retry.
+        if (this.state === 'won') this.loadLevel((this.levelIndex + 1) % LEVELS.length);
+        else this.reset();
+      }
       return;
     }
 

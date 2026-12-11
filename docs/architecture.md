@@ -21,7 +21,7 @@
 
 | File | Role |
 |---|---|
-| `src/level.ts` | Level as data: primitives (`Prim`) + enemy spawns + player spawn |
+| `src/level.ts` | Levels as data: primitives (`Prim`) + enemy spawns + player spawn; `LEVELS` is the ordered list (`Game.loadLevel`) |
 | `src/math4d.ts` | 4D helpers: plane rotations, `rotatePair`, `rotateToward`, `sliceAngle` |
 | `src/sdf.ts` | CPU distance functions, line of sight, slice culling helpers (`primExtentAlong`, `primBoundRadius`) |
 | `src/game.ts` | `Player`, `Enemy`, bullets, time scale, collisions, win/lose |

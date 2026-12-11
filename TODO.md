@@ -41,11 +41,12 @@ Replace it with enemy kinds that each follow one clear rule the player can learn
 
 ## Levels
 
-There is one hand-placed test arena (`buildLevel()` in `src/level.ts`): a box with a few
-scattered 4D primitives and 6 enemy spawns. We need real levels:
+There is one hand-placed test arena (`buildArena()` in `src/level.ts`): a box with a few
+scattered 4D primitives and 6 enemy spawns. `LEVELS` (same file) lists the levels in order; the
+pause menu (Esc) has a button per level and clearing one loads the next. All five entries are the
+arena for now. We need real levels:
 
 - Short levels (roughly 10–30 s of game time, 2–5 enemies), one or two ideas each.
-- Several levels in order, and a way to load / switch between them.
 - Geometry decides where W and tilt can take you: obstacles that only exist at some W, paths that
   open when you shift ana/kata, tilt directions that run into walls or into unavoidable
   environmental dangers, cover that depends on your tilt.

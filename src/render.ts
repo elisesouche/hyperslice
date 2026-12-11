@@ -76,6 +76,7 @@ export class SliceRenderer {
   private frameIndex = 0;
   private lastView: number[] = [];
   private lastState = '';
+  private lastLevel = -1;
   private lastScene: number[] = [];
   /** Fraction of the canvas' CSS resolution we raymarch at. */
   renderScale = 0.5;
@@ -229,8 +230,9 @@ export class SliceRenderer {
     const camChanged = view.length !== this.lastView.length || view.some((v, i) => Math.abs(v - this.lastView[i]) > 1e-6);
     const jumped = this.lastView.length === 0 || Math.hypot(...p.pos.toArray().map((v, i) => v - this.lastView[i])) > 1;
     this.lastView = view;
-    const stateChanged = game.state !== this.lastState;
+    const stateChanged = game.state !== this.lastState || game.levelVersion !== this.lastLevel;
     this.lastState = game.state;
+    this.lastLevel = game.levelVersion;
 
     // Things in the world: slow creeping (time is ~frozen) blends in fine, changes like a
     // bullet appearing or an enemy dying or moving need the history clamped, and a creature
