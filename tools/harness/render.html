@@ -54,6 +54,23 @@ try {
   shot('enemy w/ rotated slice + bullet');
   e.normal.set(0,0,0,1); e.pos.w = 0.5; shot('enemy offset 0.5 in w (glow)');
   e.normal.set(0.87,0,0,0.5); e.pos.w = 0; shot("enemy slice rotated 60deg (shard)");
+  // Bestiary: strider, blob, sentinel side by side, in our slice / tilted 60deg / offset in W.
+  {
+    game.reset(); game.player.pos.set(0, 0, -10, 0); game.player.pitch = -0.12;
+    const trio = [[0, -3.4], [2, -1.2], [4, 0.9]]; // level enemy index (strider, blob, sentinel), x
+    game.enemies.forEach((e, i) => { if (!trio.some(([j]) => j === i)) { e.alive = false; e.dying = 1; } });
+    const place = (normal, w, phase) => {
+      for (const [i, x] of trio) {
+        const e = game.enemies[i];
+        e.pos.set(x, 0, -6.2, w); e.normal.copy(normal); e.fwd.set(0, 0, -1, 0); e.orthoFwd(); e.phase = phase;
+      }
+    };
+    const { Vector4 } = await import('three');
+    place(new Vector4(0, 0, 0, 1), 0, 0.6); shot('bestiary: strider, blob, sentinel (in slice)');
+    place(new Vector4(0, 0, 0, 1), 0, 2.2); shot('bestiary: later phase (gait, blob, rings)');
+    place(new Vector4(0.87, 0, 0, 0.5), 0, 0.6); shot('bestiary: slices tilted 60deg (cuts)');
+    place(new Vector4(0, 0, 0, 1), 0.5, 0.6); shot('bestiary: offset 0.5 ana (halos)');
+  }
   // Bullet trails with time frozen: crossing, incoming, the player's (fast, long), one just
   // fired (short), one 0.3 off our slice (glow only) and one from a rotated slice crossing ours.
   {

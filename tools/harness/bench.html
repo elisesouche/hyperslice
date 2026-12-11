@@ -11,8 +11,13 @@ try {
   const gl = r.renderer.getContext(); const px = new Uint8Array(4);
   game.timeScale = 1; // "moving": no accumulation shortcut
   const views = [['spawn', () => { game.reset(); }], ['mid-room w=2.6', () => { game.reset(); game.player.pos.set(0,0,-4,2.6); }],
-    ['spawn + 16 bullets', () => { game.reset(); bulletScene(game, 'bench'); }]];
-  for (const scale of [0.5, 0.75, 1.0]) {
+    ['spawn + 16 bullets', () => { game.reset(); bulletScene(game, 'bench'); }],
+    // Worst case for creature shading: every enemy in our slice, close, filling the view.
+    ['6 enemies close', () => { game.reset(); game.enemies.forEach((e, i) => {
+      e.pos.set(-3.5 + 1.4 * i, 0, -6.5 + (i % 3) * 1.3, 0); e.normal.set(0, 0, 0, 1); }); }]];
+  // ?scales=0.5 for quick A/B runs
+  const scales = (new URLSearchParams(location.search).get('scales') || '0.5,0.75,1').split(',').map(Number);
+  for (const scale of scales) {
     r.renderScale = scale; r.resize(1920, 1080);
     for (const [name, setup] of views) {
       setup(); r.render(game); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);

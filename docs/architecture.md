@@ -7,8 +7,9 @@
 - Every creature (player, enemies) owns a **hyperplane**: it always contains world up, so its normal is
   horizontal (in XZW). The player's frame is `right`, `forward`, `normal` (+ `UP`), kept orthonormal by
   `orthonormalizeXZW`.
-- A creature's body is a 3D capsule + head inside its hyperplane, **thickened by `BODY.thick` (0.15)**
-  along its own normal (`bodySDF` in `sdf.ts`, `enemyParts` in the shader). Consequences:
+- A creature is a 3D shape inside its hyperplane, **thickened by `BODY.thick` (0.15)** along its own normal
+  (player: capsule + head, `bodySDF`; enemies: `creatureSDF` / `creature3D` in `sdf.ts`, `enemyEval` in the
+  shader; see enemies.md). Consequences:
   - same slice → full body visible; slice rotated relative to yours → you see a flat glowing cut;
     parallel but offset more than the thickness → invisible (only a halo).
   - bullets fly in their shooter's slice; from a rotated slice they cross yours at a single point.
@@ -24,8 +25,8 @@
 | `src/math4d.ts` | 4D helpers: plane rotations, `rotatePair`, `rotateToward`, `sliceAngle` |
 | `src/sdf.ts` | CPU distance functions, line of sight, slice culling helpers (`primExtentAlong`, `primBoundRadius`) |
 | `src/game.ts` | `Player`, `Enemy`, bullets, time scale, collisions, win/lose |
-| `src/shader.ts` | Raymarching fragment shader + uniform budget constants |
-| `src/render.ts` | Per-frame uniform upload, culling, temporal upsampling passes |
+| `src/shader.ts` | Raymarching fragment shader, the `Scene` uniform block layout, uniform budget constants |
+| `src/render.ts` | Per-frame uniform upload (camera in the default block, per-object arrays in the `Scene` UBO), culling, temporal upsampling passes |
 | `src/post.ts` | Temporal upsampling (accumulate + resolve) shaders |
 | `src/dynres.ts` | Dynamic resolution (frame-time driven, capped by the player's max) |
 | `src/input.ts`, `src/layout.ts` | Input; actions bound to letters per keyboard layout (QWERTY/AZERTY, L toggles) |
@@ -39,9 +40,9 @@ runs in **real time**; it produces an "activity" value that drives `timeScale` (
 moving; shooting gives a short boost). Everything else (`simulate`: enemies, bullets) runs on
 `realDt * timeScale`. The game freezes while the pointer isn't locked.
 
-Enemy AI (`updateEnemy`): dormant until close or it sees you. Both kinds rotate their normal so their
-hyperplane contains the player. **Hunters** also align with the player's slice and close in;
-**lurkers** keep ±0.9 offset from your slice so they see you while staying (nearly) invisible. An enemy
+Enemy AI (`updateEnemy`, details in enemies.md): dormant until close or it sees you. **Striders** (placeholder
+movement) turn their slice to contain you and align with yours, keep ~5 m and strafe. **Blobs** turn their slice
+toward yours at 15°/s and drift toward you inside it. **Sentinels** stand still while their slice sweeps. An enemy
 "sees" you when your chest is within its slab and line of sight is clear; it fires within its own slice.
 
 ## Rendering pipeline (`render.ts`)

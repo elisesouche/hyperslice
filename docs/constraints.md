@@ -3,9 +3,16 @@
 ## Hardened Firefox (`privacy.resistFingerprinting`)
 
 - **WebGL limits are clamped to the spec minimums**: `MAX_FRAGMENT_UNIFORM_VECTORS = 224`. The shader
-  originally used ~300 and failed to compile. Current budget is tracked in `shader.ts`
-  (`UNIFORM_VECTORS`, ~203) and checked at startup with a readable error. Every int/float uniform array
-  element costs a full vec4 slot — pack scalars into vec4s.
+  originally used ~300 and failed to compile. That limit only covers the *default* uniform block, so the
+  per-object arrays (prims, enemies, bullets) now live in a uniform buffer object, the `Scene` block. UBOs have their
+  own limit (WebGL2 guarantees 16 KB = 1024 vec4 per block; headless Firefox with RFP reports 64 KB × 15 blocks).
+  Both budgets are tracked in `shader.ts` (`DEFAULT_UNIFORM_VECTORS` ~19, `SCENE_BLOCK_VECTORS` ~416) and
+  checked at startup with a readable error. Every int/float uniform array element costs a full vec4 slot —
+  pack scalars into vec4s.
+  - The UBO costs ~1–1.5% frame time on the Iris Xe compared with plain uniforms at the same caps
+    (none measurable on NVIDIA); raising the caps from 22/6/24 to 48/12/32 costs another ~1.5–2%.
+  - The bullet trails stay in the default block: they are bit-packed `uvec4`s, and three.js writes UBOs
+    through a Float32Array.
   - A data-texture layout (no uniform limit) was tried and was ~1.8x slower on the raymarch; if the
     budget becomes too tight, consider texture data for rarely-read things only, and benchmark.
 - **Key events are spoofed as US QWERTY** (code derived from the typed letter), so physical

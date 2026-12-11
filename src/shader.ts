@@ -1,4 +1,4 @@
-import { BODY, BULLET_R, BULLET_TRAIL, CEILING_Y } from './sdf';
+import { BLOB, BODY, BULLET_R, BULLET_TRAIL, CEILING_Y, CREATURE, SENTINEL, STRIDER } from './sdf';
 
 /*
  * The renderer works in *slice coordinates*: a 3D point x = (right, up, forward)
@@ -7,16 +7,23 @@ import { BODY, BULLET_R, BULLET_TRAIL, CEILING_Y } from './sdf';
  * every 4D primitive into an affine map  q(x) = A·x + q0  into the primitive's
  * local 4D frame. The GPU then only does cheap 3D work.
  *
- * Uniform budget: WebGL2 only guarantees 224 fragment uniform vectors (and hardened
- * Firefox reports exactly that), so keep UNIFORM_VECTORS below it.
+ * Uniform budget. The default uniform block only gets 224 vectors (the WebGL2 minimum, which
+ * hardened Firefox enforces), so it holds just the camera, scalars and bullet trails. The
+ * per-object arrays live in the uniform block `Scene` (a UBO, filled from a three.js
+ * UniformsGroup in render.ts). UBOs have their own, much larger limit: WebGL2 guarantees
+ * blocks of at least 16 KB = 1024 vec4. Both budgets are checked at startup.
  */
-export const MAX_PRIMS = 22;
-export const MAX_ENEMIES = 8;
-export const MAX_BULLETS = 24;
+export const MAX_PRIMS = 48;
+export const MAX_ENEMIES = 12;
+export const MAX_BULLETS = 32;
 const SCALAR_UNIFORMS = 11;
-// Bullets: one vec4 each, plus their trails packed four to a uvec4 (8 bits per component).
-export const UNIFORM_VECTORS = MAX_PRIMS * 7 + MAX_ENEMIES * 3 + MAX_BULLETS + MAX_BULLETS / 4 + SCALAR_UNIFORMS;
-export const UNIFORM_LIMIT = 224;
+// Default block: scalars + bullet trails packed four to a uvec4 (8 bits per component; kept out
+// of the UBO because three.js writes UBOs through a Float32Array, which would mangle the bits).
+export const DEFAULT_UNIFORM_VECTORS = SCALAR_UNIFORMS + MAX_BULLETS / 4;
+export const DEFAULT_UNIFORM_LIMIT = 224;
+// Scene block: 7 vec4 per primitive, 4 per enemy, 1 per bullet.
+export const SCENE_BLOCK_VECTORS = MAX_PRIMS * 7 + MAX_ENEMIES * 4 + MAX_BULLETS;
+export const SCENE_BLOCK_LIMIT = 1024;
 
 const f = (x: number) => x.toFixed(4);
 
@@ -48,37 +55,61 @@ uniform ivec4 uCounts; // x: primitives, y: enemies, z: bullets
 #define uPrimCount uCounts.x
 #define uEnemyCount uCounts.y
 #define uBulletCount uCounts.z
+// A zero the compiler cannot constant-fold: loops starting at it are not unrolled (keeps code small).
+#define ZERO min(uCounts.x, 0)
 
-// Primitive i in slice coordinates: q = A0*x.x + A1*x.y + A2*x.z + Q0
-uniform vec4 uPrimA0[MAX_PRIMS];
-uniform vec4 uPrimA1[MAX_PRIMS];
-uniform vec4 uPrimA2[MAX_PRIMS];
-uniform vec4 uPrimQ0[MAX_PRIMS];
-uniform vec4 uPrimSize[MAX_PRIMS];
-uniform vec4 uPrimParam[MAX_PRIMS]; // TwistBox: x = twist per Y, y = twist per W, z = Lipschitz scale; w = type
-uniform vec4 uPrimBound[MAX_PRIMS]; // bounding sphere in slice coords: xyz centre, w radius
+// Per-object data (a UBO; member order must match the UniformsGroup in render.ts).
+layout(std140) uniform Scene {
+  // Primitive i in slice coordinates: q = A0*x.x + A1*x.y + A2*x.z + Q0
+  vec4 uPrimA0[MAX_PRIMS];
+  vec4 uPrimA1[MAX_PRIMS];
+  vec4 uPrimA2[MAX_PRIMS];
+  vec4 uPrimQ0[MAX_PRIMS];
+  vec4 uPrimSize[MAX_PRIMS];
+  vec4 uPrimParam[MAX_PRIMS]; // TwistBox: x = twist per Y, y = twist per W, z = Lipschitz scale; w = type
+  vec4 uPrimBound[MAX_PRIMS]; // bounding sphere in slice coords: xyz centre, w radius
+  // Enemies stay in 4D world space (few of them, their own hyperplanes).
+  vec4 uEnemyPos[MAX_ENEMIES];
+  vec4 uEnemyNormal[MAX_ENEMIES];
+  vec4 uEnemyState[MAX_ENEMIES]; // x: hit flash, y: scale, z: sees player, w: kind (Kind in sdf.ts)
+  vec4 uEnemyFwd[MAX_ENEMIES];   // xzw: facing inside its hyperplane, y: animation phase
+  // Bullets: xyz = slice coords, w = offset from our slice (sign: >= 0 player, < 0 enemy)
+  vec4 uBullet[MAX_BULLETS];
+};
 
-// Enemies stay in 4D world space (few of them, their own hyperplanes).
-uniform vec4 uEnemyPos[MAX_ENEMIES];
-uniform vec4 uEnemyNormal[MAX_ENEMIES];
-uniform vec4 uEnemyState[MAX_ENEMIES]; // x: hit flash, y: scale, z: sees player
-
-// Bullets: xyz = slice coords, w = offset from our slice (sign: >= 0 player, < 0 enemy)
-uniform vec4 uBullet[MAX_BULLETS];
 // Trail of bullet i: byte i % 4 of element i / 4 holds, per component (slice xyz, offset), the 4D
 // vector from the head back to where the bullet was BULLET_TRAIL.time ago, as snorm8 of TRAIL_MAX.
 uniform uvec4 uBulletTrail[MAX_BULLETS / 4];
 
-const float BODY_R = ${f(BODY.radius)};
-const float SEG_A = ${f(BODY.segA)};
-const float SEG_B = ${f(BODY.segB)};
-const float HEAD_Y = ${f(BODY.headY)};
-const float HEAD_R = ${f(BODY.headR)};
 const float THICK = ${f(BODY.thick)};
 const float BULLET_R = ${f(BULLET_R)};
 const float TRAIL_MAX = ${f(BULLET_TRAIL.maxLen)};
 const float TRAIL_R = ${f(BULLET_TRAIL.radius)};
 const float CEILING_Y = ${f(CEILING_Y)};
+// Creature shapes (STRIDER / BLOB / SENTINEL / CREATURE in sdf.ts)
+const float ST_HIP_Y = ${f(STRIDER.hipY)};
+const float ST_HIP_R = ${f(STRIDER.hipR)};
+const float ST_FOOT_R = ${f(STRIDER.footR)};
+const float ST_STRIDE = ${f(STRIDER.stride)};
+const float ST_LIFT = ${f(STRIDER.lift)};
+const float ST_THIGH = ${f(STRIDER.thigh)};
+const float ST_SHIN = ${f(STRIDER.shin)};
+const float ST_BODY_R = ${f(STRIDER.bodyR)};
+const float ST_BODY_H = ${f(STRIDER.bodyH)};
+const float ST_ROUND = ${f(STRIDER.bodyRound)};
+const float ST_LEG_R = ${f(STRIDER.legR)};
+const float BL_Y = ${f(BLOB.y)};
+const float BL_R = ${f(BLOB.r)};
+const float BL_CORE_R = ${f(BLOB.coreR)};
+const float BL_K = ${f(BLOB.k)};
+const float SE_CORE_Y = ${f(SENTINEL.coreY)};
+const float SE_CORE_R = ${f(SENTINEL.coreR)};
+const float SE_RING1 = ${f(SENTINEL.ring1)};
+const float SE_RING2 = ${f(SENTINEL.ring2)};
+const float SE_RING_R = ${f(SENTINEL.ringR)};
+const vec2 CREATURE_BOUND[3] = vec2[3](${CREATURE.map((c) => `vec2(${f(c.bound[0])}, ${f(c.bound[1])})`).join(', ')});
+const float CREATURE_RIM[3] = float[3](${CREATURE.map((c) => f(c.rim)).join(', ')});
+const vec3 CREATURE_GLOW[3] = vec3[3](${CREATURE.map((c) => `vec3(${c.glow.map(f).join(', ')})`).join(', ')});
 const vec4 UP = vec4(0.0, 1.0, 0.0, 0.0);
 
 const int ID_FLOOR = 0;
@@ -138,27 +169,116 @@ float mapWorld(vec3 x, out int id, bool withCeiling) {
   return d;
 }
 
-// x: distance to the body inside its own hyperplane, y: distance to its slab
-vec2 enemyParts(vec4 p, int i) {
+// --- Creatures: GLSL copy of creature3D / creatureLocal in sdf.ts (keep in sync) ---
+// Local coordinates c = (side, up, forward) inside the enemy's hyperplane.
+float sdCapsule3(vec3 p, vec3 a, vec3 b, float r) {
+  vec3 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h) - r;
+}
+float smin(float a, float b, float k) {
+  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+  return mix(b, a, h) - k * h * (1.0 - h);
+}
+float torusY(vec3 p, float R, float r) { return length(vec2(length(p.xz) - R, p.y)) - r; }
+
+void striderLeg(int i, float ph, out vec3 hip, out vec3 knee, out vec3 foot) {
+  float bob = 0.04 * sin(ph * 2.0);
+  float a = 0.785398 + float(i) * 1.570796;
+  vec2 dir = vec2(cos(a), sin(a));
+  float lph = ph + ((i & 1) == 0 ? 0.0 : 3.141593);
+  hip = vec3(dir.x * ST_HIP_R, ST_HIP_Y + bob - 0.02, dir.y * ST_HIP_R);
+  foot = vec3(dir.x * ST_FOOT_R, ST_LIFT * max(0.0, cos(lph)), dir.y * ST_FOOT_R + ST_STRIDE * sin(lph));
+  vec3 hf = foot - hip;
+  float hl = length(hf);
+  float D = min(hl, ST_THIGH + ST_SHIN - 0.001);
+  vec3 fw = hf / hl;
+  vec3 bend = vec3(dir.x * 0.6, 0.8, dir.y * 0.6);
+  bend = normalize(bend - dot(bend, fw) * fw);
+  float x = (ST_THIGH * ST_THIGH - ST_SHIN * ST_SHIN + D * D) / (2.0 * D);
+  float h = sqrt(max(ST_THIGH * ST_THIGH - x * x, 0.0));
+  knee = hip + fw * x + bend * h;
+}
+
+// x: distance, y: material (1 = the orange part)
+vec2 creature3D(int kind, vec3 p, float ph) {
+  if (kind == 0) { // strider
+    float cy = ST_HIP_Y + 0.04 * sin(ph * 2.0);
+    vec2 q = vec2(length(p.xz) - (ST_BODY_R - ST_ROUND), abs(p.y - cy) - ST_BODY_H);
+    float d = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - ST_ROUND;
+    d = min(d, length(p - vec3(0.0, cy + 0.15, 0.0)) - 0.2);
+    float turret = sdCapsule3(p, vec3(0.0, cy + 0.2, 0.1), vec3(0.0, cy + 0.25, 0.75), 0.075);
+    for (int i = ZERO; i < 4; i++) {
+      vec3 hip, knee, foot;
+      striderLeg(i, ph, hip, knee, foot);
+      d = min(d, min(sdCapsule3(p, hip, knee, ST_LEG_R), sdCapsule3(p, knee, foot, ST_LEG_R * 0.8)));
+    }
+    return turret < d ? vec2(turret, 1.0) : vec2(d, 0.0);
+  }
+  if (kind == 1) { // blob
+    vec3 c = p - vec3(0.0, BL_Y, 0.0);
+    float s = length(c) - BL_R;
+    for (int i = 0; i < 5; i++) {
+      float fi = float(i);
+      float a = ph * (0.7 + 0.13 * fi) + fi * 1.3;
+      vec3 o = vec3(cos(a) * 0.5, 0.15 + 0.35 * sin(a * 1.7 + fi), sin(a) * 0.5);
+      s = smin(s, length(c - o) - (0.2 + 0.04 * fi), BL_K);
+    }
+    float core = length(c - vec3(0.05 * sin(ph), 0.05, 0.0)) - BL_CORE_R;
+    // The core sits inside the shell: only a cut (the slab face) can show it.
+    return vec2(min(s, core), core < 0.0 ? 1.0 : 0.0);
+  }
+  // sentinel
+  float d = sdCapsule3(p, vec3(0.0), vec3(0.0, SE_CORE_Y - 0.55, 0.0), 0.06);
+  d = min(d, sdCapsule3(p, vec3(0.0), vec3(0.0, 0.05, 0.0), 0.3));
+  float core = length(p - vec3(0.0, SE_CORE_Y, 0.0)) - SE_CORE_R;
+  float qy = p.y - SE_CORE_Y;
+  float c = cos(ph * 0.5), s = sin(ph * 0.5);
+  float rx = c * p.x - s * p.z, rz = s * p.x + c * p.z;
+  d = min(d, torusY(vec3(rx, rz, qy), SE_RING1, SE_RING_R));
+  float an = atan(qy, rx), k = 1.570796;
+  float am = mod(an + k * 0.5, k) - k * 0.5;
+  float rr = length(vec2(rx, qy));
+  d = min(d, length(vec3(rr * cos(am) - SE_RING1, rz, rr * sin(am))) - 0.09);
+  float c2 = cos(ph * 1.3), s2 = sin(ph * 1.3);
+  float iy = c2 * qy - s2 * rx, ix = s2 * qy + c2 * rx;
+  d = min(d, torusY(vec3(rz, ix, iy), SE_RING2, SE_RING_R * 0.9));
+  return core < d ? vec2(core, 1.0) : vec2(d, 0.0);
+}
+
+int enemyKind(int i) { return int(uEnemyState[i].w + 0.5); }
+
+// Enemy i at world point p: x = distance to its 3D shape (scaled), y = distance to its slab,
+// z = material.
+vec3 enemyEval(vec4 p, int i) {
   vec4 q = p - uEnemyPos[i];
   vec4 n = uEnemyNormal[i];
+  vec4 f = vec4(uEnemyFwd[i].x, 0.0, uEnemyFwd[i].zw);
   float sc = uEnemyState[i].y;
   float a = dot(q, n);
   vec4 qp = q - a * n;
-  vec4 s = qp;
-  s.y -= clamp(s.y, SEG_A, SEG_B);
-  float body = length(s) - BODY_R * sc;
-  vec4 h = qp;
-  h.y -= HEAD_Y;
-  float head = length(h) - HEAD_R * sc;
-  return vec2(min(body, head), abs(a) - THICK);
+  vec3 side = cross(n.xzw, f.xzw); // n x f in XZW
+  vec3 c = vec3(dot(qp.xzw, side), qp.y, dot(qp, f));
+  vec2 b = creature3D(enemyKind(i), c / sc, uEnemyFwd[i].y);
+  return vec3(b.x * sc, abs(a) - THICK, b.y);
 }
 
-float mapEnemies(vec4 p, out int id) {
-  float d = 1e9;
+// Lower bound on the distance to enemy i: a 4D ball around its whole shape.
+float enemyBound(vec4 p, int i) {
+  vec2 b = CREATURE_BOUND[enemyKind(i)];
+  return length(p - uEnemyPos[i] - UP * b.x) - (b.y + THICK) * uEnemyState[i].y;
+}
+
+vec2 enemyParts(vec4 p, int i) { return enemyEval(p, i).xy; }
+
+// Nearest enemy closer than dmax (else returns dmax, id = -1). Passing the terrain distance as
+// dmax lets the bounding balls skip creatures that cannot be the nearest surface.
+float mapEnemies(vec4 p, float dmax, out int id) {
+  float d = dmax;
   id = -1;
   for (int i = 0; i < MAX_ENEMIES; i++) {
     if (i >= uEnemyCount) break;
+    if (enemyBound(p, i) >= d) continue;
     vec2 e = enemyParts(p, i);
     float di = max(e.x, e.y);
     if (di < d) { d = di; id = i; }
@@ -182,12 +302,13 @@ bool bulletIsPlayers(int i) { return uBullet[i].w >= 0.0; }
 
 float map(vec3 x) {
   int a; int b; int c;
-  return min(mapWorld(x, a, true), min(mapEnemies(toWorld(x), b), mapBullets(x, c)));
+  float dw = mapWorld(x, a, true);
+  return min(mapEnemies(toWorld(x), dw, b), mapBullets(x, c));
 }
 
 float mapSolid(vec3 x) {
   int a; int b;
-  return min(mapWorld(x, a, false), mapEnemies(toWorld(x), b));
+  return mapEnemies(toWorld(x), mapWorld(x, a, false), b);
 }
 
 // Distance to one surface, by the id the march uses.
@@ -234,12 +355,16 @@ vec4 bulletTrail(int i) {
   return q * (TRAIL_MAX / 127.0);
 }
 
-// Tetrahedral gradient: 4 distance evaluations instead of 6.
+// Tetrahedral gradient: 4 distance evaluations instead of 6. Written as a loop starting at ZERO
+// (which the compiler can't fold) so map() — creatures included — is emitted once, not 4 times.
 vec3 calcNormal(vec3 x) {
   const float h = 0.002;
-  const vec2 k = vec2(1.0, -1.0);
-  return normalize(k.xyy * map(x + k.xyy * h) + k.yyx * map(x + k.yyx * h) +
-                   k.yxy * map(x + k.yxy * h) + k.xxx * map(x + k.xxx * h));
+  vec3 n = vec3(0.0);
+  for (int i = ZERO; i < 4; i++) {
+    vec3 e = 2.0 * vec3(float(((i + 3) >> 1) & 1), float((i >> 1) & 1), float(i & 1)) - 1.0;
+    n += e * map(x + e * h);
+  }
+  return normalize(n);
 }
 
 float softShadow(vec3 ro, vec3 rd) {
@@ -306,7 +431,7 @@ void main() {
     vec3 x = rd * t;
     int wid; int eid; int bid;
     float dw = mapWorld(x, wid, true);
-    float de = mapEnemies(toWorld(x), eid);
+    float de = mapEnemies(toWorld(x), dw, eid);
     float db = mapBullets(x, bid);
     float ds = dw; int sid = wid;
     if (de < ds) { ds = de; sid = ID_ENEMY + eid; }
@@ -365,13 +490,14 @@ void main() {
       col = bulletIsPlayers(id - ID_BULLET) ? PLAYER_BULLET : ENEMY_BULLET;
     } else {
       int ei = id - ID_ENEMY;
-      vec2 e = enemyParts(p, ei);
-      col = bands2(l, ENEMY_SHADOW, ENEMY_LIT);
+      vec3 e = enemyEval(p, ei);
+      bool payload = e.z > 0.5; // the orange part: what it fires with
+      col = payload ? bands2(l, ENEMY_BULLET * 0.62, ENEMY_BULLET) : bands2(l, ENEMY_SHADOW, ENEMY_LIT);
       // We are looking at the slab face: a cross-section of a creature whose
       // slice is rotated relative to ours. Flat side colour, hatched.
       if (e.y > e.x - 0.002) {
         float side = dot(uEnemyPos[ei] - uCamPos, uSliceN);
-        vec3 sideCol = side >= 0.0 ? ANA : KATA;
+        vec3 sideCol = payload ? ENEMY_BULLET : (side >= 0.0 ? ANA : KATA);
         vec4 rel = p - uEnemyPos[ei];
         float hatch = step(0.5, fract(dot(rel, uSliceR + uSliceF) * 6.0 + uTime * 0.5));
         col = mix(sideCol, ENEMY_LIT, 0.35 * hatch);
@@ -379,8 +505,9 @@ void main() {
         // Inner rim: on a round body of radius R, a hit whose normal makes cos = c with the
         // view lies ~R c^2 / 2 inside the silhouette. Ink the first pixel of that, so the
         // outline straddles the edge and the white/black boundary is antialiased.
+        // R is a typical radius per kind (thin legs get a slightly thick rim; fine).
         float c = clamp(dot(n, -rd), 0.0, 1.0);
-        float insidePx = BODY_R * uEnemyState[ei].y * c * c * 0.5 / (px * t);
+        float insidePx = CREATURE_RIM[enemyKind(ei)] * uEnemyState[ei].y * c * c * 0.5 / (px * t);
         inner = 1.0 - smoothstep(0.3, 1.1, insidePx);
       }
       if (uEnemyState[ei].z > 0.5 && sin(uTime * 12.0) > 0.0) col = mix(col, vec3(1.0, 0.4, 0.1), 0.45);
@@ -405,8 +532,9 @@ void main() {
   for (int i = 0; i < MAX_ENEMIES; i++) {
     if (i >= uEnemyCount) break;
     float sc = uEnemyState[i].y;
-    vec4 a = uEnemyPos[i] + UP * SEG_A;
-    float dist = raySegmentDistance(rayEnd, a, UP * (HEAD_Y - SEG_A)) - BODY_R * sc;
+    vec3 gs = CREATURE_GLOW[enemyKind(i)]; // y0, y1, radius
+    vec4 a = uEnemyPos[i] + UP * gs.x * sc;
+    float dist = raySegmentDistance(rayEnd, a, UP * (gs.y - gs.x) * sc) - gs.z * sc;
     float side = dot(uEnemyPos[i] - uCamPos, uSliceN);
     float glow = exp(-max(dist, 0.0) * 2.8) * (hit && id == ID_ENEMY + i ? 0.07 : 0.28);
     col += (side >= 0.0 ? ANA : KATA) * glow * sc;

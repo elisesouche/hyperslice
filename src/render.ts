@@ -6,6 +6,8 @@ import {
   PlaneGeometry,
   Scene,
   ShaderMaterial,
+  Uniform,
+  UniformsGroup,
   UnsignedByteType,
   Vector2,
   Vector3,
@@ -16,13 +18,15 @@ import {
 import { Game } from './game';
 import { UP } from './math4d';
 import { accumulateFragment, copyFragment, fullscreenVertex, resolveFragment } from './post';
-import { BODY, BULLET_TRAIL, primBoundRadius, primExtentAlong, twistLipschitz } from './sdf';
+import { BODY, BULLET_TRAIL, CREATURE_MAX_R, primBoundRadius, primExtentAlong, twistLipschitz } from './sdf';
 import {
   MAX_BULLETS,
   MAX_ENEMIES,
   MAX_PRIMS,
-  UNIFORM_LIMIT,
-  UNIFORM_VECTORS,
+  DEFAULT_UNIFORM_LIMIT,
+  DEFAULT_UNIFORM_VECTORS,
+  SCENE_BLOCK_LIMIT,
+  SCENE_BLOCK_VECTORS,
   fragmentShader,
   vertexShader,
 } from './shader';
@@ -57,6 +61,8 @@ export class SliceRenderer {
   readonly renderer: WebGLRenderer;
   private camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private material: ShaderMaterial;
+  /** Members of the `Scene` uniform block (see shader.ts), by name. */
+  private sceneU: Record<string, Uniform<Vector4[]>> = {};
   private accMaterial: ShaderMaterial;
   private outMaterial: ShaderMaterial;
   private upsample: boolean;
@@ -86,16 +92,34 @@ export class SliceRenderer {
 
     const gl = this.renderer.getContext();
     const available = gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) as number;
-    if (UNIFORM_VECTORS > Math.min(UNIFORM_LIMIT, available)) {
-      throw new Error(`Shader needs ${UNIFORM_VECTORS} uniform vectors, this browser allows ${available}`);
+    if (DEFAULT_UNIFORM_VECTORS > Math.min(DEFAULT_UNIFORM_LIMIT, available)) {
+      throw new Error(`Shader needs ${DEFAULT_UNIFORM_VECTORS} uniform vectors, this browser allows ${available}`);
+    }
+    const blockBytes = gl.getParameter((gl as WebGL2RenderingContext).MAX_UNIFORM_BLOCK_SIZE) as number;
+    if (SCENE_BLOCK_VECTORS > Math.min(SCENE_BLOCK_LIMIT, blockBytes / 16)) {
+      throw new Error(`Shader needs a ${SCENE_BLOCK_VECTORS * 16}-byte uniform block, this browser allows ${blockBytes}`);
     }
 
     const v4s = (n: number) => fill(n, () => new Vector4());
+    // Per-object arrays go in the `Scene` uniform block. three maps UniformsGroup members by
+    // order, so this list must match the block declaration in shader.ts exactly.
+    const sceneGroup = new UniformsGroup().setName('Scene');
+    const sceneLayout: [string, number][] = [
+      ['uPrimA0', MAX_PRIMS], ['uPrimA1', MAX_PRIMS], ['uPrimA2', MAX_PRIMS], ['uPrimQ0', MAX_PRIMS],
+      ['uPrimSize', MAX_PRIMS], ['uPrimParam', MAX_PRIMS], ['uPrimBound', MAX_PRIMS],
+      ['uEnemyPos', MAX_ENEMIES], ['uEnemyNormal', MAX_ENEMIES], ['uEnemyState', MAX_ENEMIES], ['uEnemyFwd', MAX_ENEMIES],
+      ['uBullet', MAX_BULLETS],
+    ];
+    for (const [name, n] of sceneLayout) {
+      this.sceneU[name] = new Uniform(v4s(n));
+      sceneGroup.add(this.sceneU[name]);
+    }
     this.material = new ShaderMaterial({
       vertexShader,
       fragmentShader,
       depthTest: false,
       depthWrite: false,
+      uniformsGroups: [sceneGroup],
       uniforms: {
         uRes: { value: new Vector2() },
         uJitter: { value: new Vector2() },
@@ -108,17 +132,6 @@ export class SliceRenderer {
         uCamU3: { value: new Vector3() },
         uLight3: { value: new Vector3() },
         uCounts: { value: new Vector4() },
-        uPrimA0: { value: v4s(MAX_PRIMS) },
-        uPrimA1: { value: v4s(MAX_PRIMS) },
-        uPrimA2: { value: v4s(MAX_PRIMS) },
-        uPrimQ0: { value: v4s(MAX_PRIMS) },
-        uPrimSize: { value: v4s(MAX_PRIMS) },
-        uPrimParam: { value: v4s(MAX_PRIMS) },
-        uPrimBound: { value: v4s(MAX_PRIMS) },
-        uEnemyPos: { value: v4s(MAX_ENEMIES) },
-        uEnemyNormal: { value: v4s(MAX_ENEMIES) },
-        uEnemyState: { value: v4s(MAX_ENEMIES) },
-        uBullet: { value: v4s(MAX_BULLETS) },
         uBulletTrail: { value: new Uint32Array(MAX_BULLETS) },
       },
     });
@@ -223,7 +236,10 @@ export class SliceRenderer {
     // bullet appearing or an enemy dying or moving need the history clamped, and a creature
     // jumping (more than 0.3 per frame in any coordinate) drops it: clamping can't hide that.
     const scene = [game.bullets.length];
-    for (const e of game.enemies) scene.push(e.alive ? 1 : 0, ...e.pos.toArray(), ...e.normal.toArray());
+    // Animation phase is scaled down: legs stepping should clamp the history, not drop it.
+    for (const e of game.enemies) {
+      scene.push(e.alive ? 1 : 0, ...e.pos.toArray(), ...e.normal.toArray(), ...e.fwd.toArray(), e.phase * 0.1);
+    }
     const sameShape = scene.length === this.lastScene.length;
     const sceneChanged = !sameShape || scene.some((v, i) => Math.abs(v - this.lastScene[i]) > 0.02);
     const sceneJumped = !sameShape || scene.some((v, i) => i > 0 && Math.abs(v - this.lastScene[i]) > 0.3);
@@ -235,6 +251,7 @@ export class SliceRenderer {
 
   render(game: Game): void {
     const u = this.material.uniforms;
+    const s = this.sceneU;
     const p = game.player;
     const eye = p.eye();
     const R = p.right, F = p.forward, N = p.normal;
@@ -272,16 +289,16 @@ export class SliceRenderer {
       const dist = this.tA.copy(prim.pos).sub(eye).dot(N);
       const extent = primExtentAlong(prim, this.tN.copy(N).applyMatrix4(inv));
       if (Math.abs(dist) > extent) continue;
-      u.uPrimA0.value[np].copy(R).applyMatrix4(inv);
-      u.uPrimA1.value[np].copy(UP).applyMatrix4(inv);
-      u.uPrimA2.value[np].copy(F).applyMatrix4(inv);
-      u.uPrimQ0.value[np].copy(eye).sub(prim.pos).applyMatrix4(inv);
-      u.uPrimSize.value[np].copy(prim.size);
-      u.uPrimParam.value[np].set(prim.twist[0], prim.twist[1], twistLipschitz(prim), prim.type);
+      s.uPrimA0.value[np].copy(R).applyMatrix4(inv);
+      s.uPrimA1.value[np].copy(UP).applyMatrix4(inv);
+      s.uPrimA2.value[np].copy(F).applyMatrix4(inv);
+      s.uPrimQ0.value[np].copy(eye).sub(prim.pos).applyMatrix4(inv);
+      s.uPrimSize.value[np].copy(prim.size);
+      s.uPrimParam.value[np].set(prim.twist[0], prim.twist[1], twistLipschitz(prim), prim.type);
       // Bounding sphere: the 4D ball cut by our hyperplane is a 3D ball.
       const rel = this.tA.copy(prim.pos).sub(eye);
       const rb = primBoundRadius(prim);
-      u.uPrimBound.value[np].set(rel.dot(R), rel.dot(UP), rel.dot(F), Math.sqrt(Math.max(0, rb * rb - dist * dist)));
+      s.uPrimBound.value[np].set(rel.dot(R), rel.dot(UP), rel.dot(F), Math.sqrt(Math.max(0, rb * rb - dist * dist)));
       np++;
     }
     counts.x = np;
@@ -292,10 +309,12 @@ export class SliceRenderer {
       if (n >= MAX_ENEMIES) break;
       if (!e.alive && e.dying >= 1) continue;
       // Too far from our slice to be seen or even to glow.
-      if (Math.abs(this.tA.copy(e.pos).sub(eye).dot(N)) > BODY.radius + BODY.thick + 1.6) continue;
-      u.uEnemyPos.value[n].copy(e.pos);
-      u.uEnemyNormal.value[n].copy(e.normal);
-      u.uEnemyState.value[n].set(e.flash, Math.max(0.001, e.scale), e.seesPlayer && e.alive ? 1 : 0, 0);
+      // (Its shape can reach CREATURE_MAX_R out of its hyperplane's base point along any axis.)
+      if (Math.abs(this.tA.copy(e.pos).sub(eye).dot(N)) > CREATURE_MAX_R + BODY.thick + 1.6) continue;
+      s.uEnemyPos.value[n].copy(e.pos);
+      s.uEnemyNormal.value[n].copy(e.normal);
+      s.uEnemyState.value[n].set(e.flash, Math.max(0.001, e.scale), e.seesPlayer && e.alive ? 1 : 0, e.shape);
+      s.uEnemyFwd.value[n].set(e.fwd.x, e.phase, e.fwd.z, e.fwd.w);
       n++;
     }
     counts.y = n;
@@ -319,7 +338,7 @@ export class SliceRenderer {
       if (Math.min(Math.abs(head), Math.abs(tail)) > 2.5 && head * tail > 0) continue;
       const off = Math.abs(head);
       const w = bl.owner === 'player' ? off : -(off + 1e-4);
-      u.uBullet.value[b].set(rel.dot(R), rel.dot(UP), rel.dot(F), w);
+      s.uBullet.value[b].set(rel.dot(R), rel.dot(UP), rel.dot(F), w);
       const side = head < 0 ? -1 : 1;
       trails[b] =
         (snorm8(trail.dot(R)) |

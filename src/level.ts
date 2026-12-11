@@ -31,7 +31,7 @@ export interface Prim {
   twist: [number, number];
 }
 
-export type EnemyKind = 'hunter' | 'lurker';
+export type EnemyKind = 'strider' | 'blob' | 'sentinel';
 
 export interface EnemySpawn {
   kind: EnemyKind;
@@ -119,13 +119,13 @@ export function buildLevel(): Level {
 
   const enemies: EnemySpawn[] = [
     // Visible right away: the tutorial enemy, in your slice.
-    { kind: 'hunter', pos: v4(1.5, 0, 3, 0), normal: v4(0, 0, 0, 1) },
+    { kind: 'strider', pos: v4(1.5, 0, 3, 0), normal: v4(0, 0, 0, 1) },
     // Hidden at different W depths.
-    { kind: 'hunter', pos: v4(-8, 0, 4, 2.5), normal: v4(0, 0, 0, 1) },
-    { kind: 'lurker', pos: v4(8, 0, 2, -1.5), normal: normalXZW(0.5, 0, 1) },
-    { kind: 'lurker', pos: v4(-10, 0, 6, 3.5), normal: normalXZW(0, 0.6, 1) },
-    { kind: 'hunter', pos: v4(9, 0, 10, -4), normal: normalXZW(0, 0.7, 1) },
-    { kind: 'hunter', pos: v4(-4, 0, 11, -4.5), normal: normalXZW(-0.4, 0, 1) },
+    { kind: 'strider', pos: v4(-8, 0, 4, 2.5), normal: v4(0, 0, 0, 1) },
+    { kind: 'blob', pos: v4(8, 0, 2, -1.5), normal: normalXZW(0.5, 0, 1) },
+    { kind: 'blob', pos: v4(-10, 0, 6, 3.5), normal: normalXZW(0, 0.6, 1) },
+    { kind: 'sentinel', pos: v4(9, 0, 10, -4), normal: normalXZW(0, 0.7, 1) },
+    { kind: 'strider', pos: v4(-4, 0, 11, -4.5), normal: normalXZW(-0.4, 0, 1) },
   ];
 
   return {

@@ -2,7 +2,7 @@
 // at a fixed 60 Hz step, so a run is deterministic for a given seed (Math.random is replaced).
 // Used by playtest.html; import it from new harness pages to script other scenarios.
 import { Game } from '../../src/game.ts';
-import { BODY, BULLET_R, bodySDF, lineOfSight } from '../../src/sdf.ts';
+import { BODY, BULLET_R, bodySDF, creatureSDF, lineOfSight } from '../../src/sdf.ts';
 import { UP, dist4, sliceAngle } from '../../src/math4d.ts';
 
 /** Mouse sensitivity used by game.ts (radians per mouse count). */
@@ -40,7 +40,7 @@ export function visiblePoint(game, e) {
   let best = Infinity, pt = null;
   for (const y of [0.7, 1.1, 1.5, 1.78]) for (const a of [-0.4, 0, 0.4]) for (const b of [-0.4, 0, 0.4]) {
     const q = base.clone().addScaledVector(UP, y).addScaledVector(p.right, a).addScaledVector(p.forward, b);
-    const d = bodySDF(q, e.pos, e.normal, e.scale);
+    const d = creatureSDF(q, e);
     if (d < best) { best = d; pt = q; }
   }
   const inSlice = best < -0.02;

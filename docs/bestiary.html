@@ -1,0 +1,541 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Enemy design mockup (Dec 2026). Self-contained: open in a browser. Notes: docs/enemies.md -->
+<title>Hyperslice Bestiary</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one dark "arena" column; a live raymarched card grid, then the design argument below it. */
+:root {
+  --bg: #0b0b0e;          /* fog / room */
+  --panel: #131318;
+  --line: #26262e;
+  --fg: #e9e9ee;          /* enemy white */
+  --muted: #9a9aa6;
+  --ana: #ff5aa6;         /* +W */
+  --kata: #40bfff;        /* -W */
+  --hot: #ff7314;         /* enemy bullet / payload orange */
+  --f-display: "Chakra Petch", "Bahnschrift", "DIN Alternate", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: dark;
+}
+html { background: var(--bg); }
+body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 40px 80px; display: grid; gap: 48px; }
+h1, h2, h3 { font-family: var(--f-display); font-weight: 700; text-wrap: balance; margin: 0; letter-spacing: 0.01em; }
+h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.05; }
+h2 { font-size: 1.6rem; }
+h3 { font-size: 1.2rem; }
+p { margin: 0; max-width: 68ch; }
+.eyebrow { font-family: var(--f-mono); font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+header { display: grid; gap: 14px; }
+header p { color: var(--muted); }
+.ana { color: var(--ana); } .kata { color: var(--kata); } .hot { color: var(--hot); }
+
+/* controls */
+.controls { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); padding-block: 12px; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { font: 500 0.85rem var(--f-mono); background: transparent; color: var(--muted); border: 0; padding: 7px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.seg button:focus-visible, .toggle:focus-visible, input:focus-visible { outline: 2px solid var(--kata); outline-offset: 2px; }
+.slider { display: flex; align-items: center; gap: 8px; font: 0.8rem var(--f-mono); color: var(--muted); }
+.slider input { width: 120px; accent-color: var(--fg); }
+.slider output { min-width: 4.5ch; font-variant-numeric: tabular-nums; color: var(--fg); }
+.toggle { font: 500 0.85rem var(--f-mono); background: transparent; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+.clock { font: 0.8rem var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.clock b { color: var(--fg); font-weight: 500; }
+
+/* cards */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 20px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: grid; grid-template-rows: auto 1fr; min-width: 0; }
+.card canvas { display: block; width: 100%; aspect-ratio: 4 / 3; max-width: 100%; background: #000; cursor: grab; touch-action: none; }
+.card .body { padding: 16px 18px 18px; display: grid; gap: 10px; align-content: start; }
+.card .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.tag { font: 0.7rem var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; white-space: nowrap; }
+.tag.ref { color: var(--muted); }
+dl { margin: 0; display: grid; grid-template-columns: 5.4em 1fr; gap: 6px 12px; font-size: 0.9rem; }
+dt { font: 0.72rem var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding-top: 3px; }
+dd { margin: 0; min-width: 0; }
+
+/* argument */
+section { display: grid; gap: 18px; }
+.options { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.opt { border-top: 2px solid var(--line); padding-top: 12px; display: grid; gap: 8px; align-content: start; }
+.opt.pick { border-top-color: var(--hot); }
+.opt .verdict { font: 0.72rem var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.opt.pick .verdict { color: var(--hot); }
+.opt p { color: #c9c9d2; font-size: 0.93rem; }
+table { border-collapse: collapse; font-size: 0.9rem; min-width: 640px; }
+.tbl { overflow-x: auto; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 0.72rem var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 400; }
+td:first-child { font-family: var(--f-display); font-weight: 500; white-space: nowrap; }
+ul { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; max-width: 72ch; }
+li { color: #c9c9d2; }
+li b { color: var(--fg); font-weight: 600; }
+code { font-family: var(--f-mono); font-size: 0.88em; color: var(--fg); }
+.note { font-size: 0.85rem; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .card canvas { cursor: default; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">Hyperslice · enemy design · brainstorm</span>
+    <h1>Bestiary, first sketches</h1>
+    <p>Six candidate creatures rendered live with the game's look: white cel bands, black ink, <span class="ana">ana</span>/<span class="kata">kata</span> halos and hatched cuts. Switch the view to see each one as you'd meet it: in your slice, cut by a tilted slice, or offset in W with only its halo showing. Game time only runs while you walk or drag a view. The <span class="hot">orange</span> part on each creature is the one thing it carries (see "What a kill gives you" below).</p>
+  </header>
+
+  <div class="controls" role="group" aria-label="View controls">
+    <div class="seg" role="group" aria-label="Preset view">
+      <button type="button" id="v-slice" aria-pressed="true">In your slice</button>
+      <button type="button" id="v-tilt" aria-pressed="false">Tilted 70°</button>
+      <button type="button" id="v-off" aria-pressed="false">Ana 0.5</button>
+    </div>
+    <label class="slider" for="tilt">Tilt <input id="tilt" type="range" min="0" max="90" step="1" value="0"><output id="tilt-o">0°</output></label>
+    <label class="slider" for="off">W offset <input id="off" type="range" min="-1" max="1" step="0.01" value="0"><output id="off-o">+0.00</output></label>
+    <button type="button" class="toggle" id="walk" aria-pressed="true">Stand still</button>
+    <span class="clock">time scale <b id="ts">1.00</b></span>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <section>
+    <span class="eyebrow">Design rules these sketches follow</span>
+    <h2>A creature has to read in three ways</h2>
+    <ul>
+      <li><b>Silhouette, cut and halo must each name the kind.</b> Most of the time you meet an enemy tilted (a flat hatched cut) or offset (a halo). A humanoid's vertical cut is a featureless pill. Legs, rings and segments cut into a pattern of dots and bars that still says "strider" or "chain".</li>
+      <li><b>The shape shows the rule.</b> Barrel = where it will shoot. Gimbal angle = where its sweep is. Segments = the route it is on, head ahead and tail behind. The puzzle stays learnable when the body itself is the telegraph.</li>
+      <li><b>One orange part per creature.</b> It is both the threat and what you take from the kill, so the player always knows where to look.</li>
+      <li><b>Animation driven by game time.</b> Legs that only move when time moves make "time only passes when you move" visible on screen: a gait frozen mid-step is a clear frame to read.</li>
+    </ul>
+  </section>
+
+  <section>
+    <span class="eyebrow">Mechanic</span>
+    <h2>What a kill gives you</h2>
+    <p>Taking the enemy's weapon turns "clear the room" into "choose the order", which is exactly the puzzle direction. Copying that mechanic as is would be thin, though. The 4D version: what you take behaves in a way that only makes sense in 4D, so each kill opens moves you couldn't make before.</p>
+    <div class="options">
+      <div class="opt pick">
+        <span class="verdict">Recommended · core</span>
+        <h3>Take the payload</h3>
+        <p>You start a level with one shot, or none. Each kill drops the creature's orange part, which is a weapon with its own 4D behaviour (table below). Kill order becomes the plan: who do you need to kill first to get the tool that reaches the next one?</p>
+      </div>
+      <div class="opt pick">
+        <span class="verdict">Recommended · global rule</span>
+        <h3>Bullets die with their shooter</h3>
+        <p>A creature's bullets live in its slice; kill it and they vanish. Dodging by leaving a slice and killing the shooter before its bullet arrives become two answers to the same threat. Cheap to build, and it adds a timing layer that pays off with time-on-move.</p>
+      </div>
+      <div class="opt">
+        <span class="verdict">Maybe · per kind</span>
+        <h3>Death has a consequence</h3>
+        <p>Some kills change the room: a blob splits into two halves at ±W, a sentinel's death stops a rotating wall, killing one twin enrages the other. Strong for one or two kinds; as a general rule it makes every kill a riddle.</p>
+      </div>
+      <div class="opt">
+        <span class="verdict">Maybe · scoring</span>
+        <h3>Ammo as par</h3>
+        <p>No pickups, but a shot budget per level shown as par. Gives replay value without changing the rules. Combines well with payloads (par = fewest shots fired).</p>
+      </div>
+    </div>
+
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Payload</th><th>From</th><th>What it does</th><th>What it unlocks</th></tr></thead>
+        <tbody>
+          <tr><td>Turret</td><td>Strider</td><td>A plain rifle: bullets fly in your slice.</td><td>The baseline. Most levels hand you one.</td></tr>
+          <tr><td>Lance</td><td>Chain</td><td>Fires along your normal, straight ana or kata, through the room's W.</td><td>Hits enemies hiding at a W offset directly ahead of you, without sliding in W.</td></tr>
+          <tr><td>Lens</td><td>Sentinel</td><td>The bullet's slice keeps rotating as it flies, like the sentinel's sweep.</td><td>Reaches tilted enemies; crosses many slices at once.</td></tr>
+          <tr><td>Core</td><td>Blob</td><td>Bursts into two halves, one ana and one kata.</td><td>Covers both sides of your slice; one shot for a pair of twins.</td></tr>
+          <tr><td>Eye</td><td>Kite</td><td>No weapon: while held, halos show the creature's kind and facing.</td><td>An information pickup. Fits "the player remembers, not the game".</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <span class="eyebrow">Engine cost</span>
+    <h2>What the code needs</h2>
+    <ul>
+      <li><b>Uniforms stay at 3 vectors per enemy.</b> <code>uEnemyState.w</code> is free: use it for animation phase. The kind can be packed into the integer part of <code>.y</code> (scale stays in the fraction). Legs are solved with 2-bone IK inside the shader from that phase, so no joint data is uploaded.</li>
+      <li><b>Shader cost.</b> The strider is 4 legs × 2 capsules + body; the chain is 6 spheres. A per-enemy bounding sphere check (as prims already do) keeps the cost to pixels near enemies. To be benchmarked with the harness before committing.</li>
+      <li><b>CPU mirror.</b> <code>sdf.ts</code> must get the same shapes for hits and line of sight. Hits could use a cheaper proxy (body + legs as capsules), as long as what you see and what you can hit don't visibly disagree.</li>
+      <li><b>Halos.</b> The halo today is the distance to the capsule's axis. Giving each kind its own halo axis (a ring for the sentinel, a polyline for the chain) lets an offset enemy be identified before you see it.</li>
+    </ul>
+    <p class="note">These are sketches in a 3D stand-in for the engine: the cut is computed the same way (body evaluated in the creature's hyperplane, slab of half-thickness 0.15 along its normal), but shading, outlines and halos are simplified.</p>
+  </section>
+</div>
+
+<script>
+const CREATURES = [
+  { name: 'Placeholder', tag: 'current', ref: true,
+    look: 'Capsule and head.',
+    rule: 'Keeps distance, strafes on a random timer.',
+    cut: 'A featureless pill. Can\'t tell what it is or which way it faces.' },
+  { name: 'Strider', tag: 'little robot',
+    look: 'Puck body on four procedurally stepped legs, turret on top.',
+    rule: 'Walks a fixed loop; the barrel always points where it will fire. Legs lift a step before it turns, so turns are telegraphed.',
+    cut: 'A bar for the body plus two to four leg dots that walk. Reads as "legs" at any tilt.' },
+  { name: 'Blob', tag: 'abstract',
+    look: 'Metaball shell orbiting an orange core.',
+    rule: 'The shell stops bullets from its own slice. A shot from a tilted slice crosses its hyperplane at a single point and can land on the core directly.',
+    cut: 'The core only shows in cross-section: the kind that teaches tilt.' },
+  { name: 'Sentinel', tag: 'abstract',
+    look: 'Floating core inside two gimbal rings on a stalk.',
+    rule: 'Never moves. Its slice rotates at a fixed rate, a 4D lighthouse; it fires when the sweep passes through you. Ring angle = sweep phase.',
+    cut: 'Rings cut into four dots around a disc, like a clock face.' },
+  { name: 'Chain', tag: 'creature',
+    look: 'Six segments, rearing head, orange tail tip.',
+    rule: 'Follows a fixed route through 4D, W included. The body traces the route: segments sliding into a halo one by one show it is moving in W.',
+    cut: 'A row of discs, largest at the head. The count and taper give its direction.' },
+  { name: 'Kite', tag: 'abstract',
+    look: 'A flat diamond with an orange eye.',
+    rule: 'Turns edge-on toward you and is almost invisible, even in your slice. Opens flat only to fire: a timing duel.',
+    cut: 'A thin bar. The 3D version of hiding in W.' },
+];
+
+const grid = document.getElementById('grid');
+const cards = CREATURES.map((c, i) => {
+  const el = document.createElement('article');
+  el.className = 'card';
+  el.innerHTML = `<canvas width="480" height="360" aria-label="${c.name}, live render"></canvas>
+    <div class="body">
+      <div class="top"><h3>${c.name}</h3><span class="tag">${c.tag}</span></div>
+      <dl><dt>Look</dt><dd>${c.look}</dd><dt>Rule</dt><dd>${c.rule}</dd><dt>Cut</dt><dd>${c.cut}</dd></dl>
+    </div>`;
+  grid.appendChild(el);
+  return { canvas: el.querySelector('canvas'), kind: i };
+});
+
+const FS = `#version 300 es
+precision highp float;
+uniform vec2 uRes;
+uniform float uTime, uTilt, uOff, uCam;
+uniform int uKind;
+out vec4 frag;
+
+const float THICK = 0.15;
+const vec3 ANA = vec3(1.0, 0.35, 0.65);
+const vec3 KATA = vec3(0.25, 0.75, 1.0);
+const vec3 HOT = vec3(1.0, 0.45, 0.08);
+const vec3 FOG = vec3(0.018, 0.018, 0.022);
+
+float sdCapsule(vec3 p, vec3 a, vec3 b, float r) {
+  vec3 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h) - r;
+}
+float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
+float sdTorus(vec3 p, float R, float r) { return length(vec2(length(p.xz) - R, p.y)) - r; }
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+float sdEllipsoid(vec3 p, vec3 r) { float k0 = length(p / r); float k1 = length(p / (r * r)); return k0 * (k0 - 1.0) / k1; }
+
+// Returns (distance, material) in the creature's own 3D space. material 1 = orange payload.
+vec2 U(vec2 a, vec2 b) { return a.x < b.x ? a : b; }
+
+vec2 creature(vec3 p) {
+  float t = uTime;
+  // turn slowly inside its own hyperplane, so a tilted cut sweeps across the body
+  if (uKind != 0) p.xz = rot(t * 0.3) * p.xz;
+  if (uKind == 0) {
+    float body = sdCapsule(p, vec3(0, 0.45, 0), vec3(0, 1.45, 0), 0.38);
+    float head = length(p - vec3(0, 1.78, 0)) - 0.24;
+    return vec2(min(body, head), 0.0);
+  }
+  if (uKind == 1) { // strider
+    float ph = t * 3.2;
+    float bob = 0.04 * sin(ph * 2.0);
+    vec3 c = vec3(0, 0.95 + bob, 0);
+    vec2 d = vec2(sdEllipsoid(p - c, vec3(0.5, 0.24, 0.5)), 0.0);
+    d = U(d, vec2(length(p - c - vec3(0, 0.22, 0)) - 0.2, 0.0));
+    d = U(d, vec2(sdCapsule(p, c + vec3(0, 0.25, 0.1), c + vec3(0, 0.3, 0.75), 0.075), 1.0));
+    for (int i = 0; i < 4; i++) {
+      float a = 0.785398 + float(i) * 1.570796;
+      vec2 dir = vec2(cos(a), sin(a));
+      float lph = ph + (i == 0 || i == 2 ? 0.0 : 3.14159);
+      vec3 hip = c + vec3(dir.x * 0.38, -0.02, dir.y * 0.38);
+      vec3 foot = vec3(dir.x * 1.0, 0.0, dir.y * 1.0 + 0.22 * sin(lph));
+      foot.y = 0.2 * max(0.0, cos(lph));
+      // 2-bone IK, knee pushed up and outward
+      float L1 = 0.62, L2 = 0.78;
+      vec3 hf = foot - hip; float D = min(length(hf), L1 + L2 - 0.001);
+      vec3 fwd = normalize(hf);
+      vec3 out3 = normalize(vec3(dir.x, 0.0, dir.y));
+      vec3 bend = normalize(vec3(0, 1, 0) * 0.8 + out3 * 0.6 - fwd * dot(vec3(0, 1, 0) * 0.8 + out3 * 0.6, fwd));
+      float x = (L1 * L1 - L2 * L2 + D * D) / (2.0 * D);
+      float h = sqrt(max(L1 * L1 - x * x, 0.0));
+      vec3 knee = hip + fwd * x + bend * h;
+      float leg = min(sdCapsule(p, hip, knee, 0.065), sdCapsule(p, knee, foot, 0.05));
+      d = U(d, vec2(leg, 0.0));
+    }
+    return d;
+  }
+  if (uKind == 2) { // blob
+    float squash = 0.06 * sin(t * 2.0);
+    vec3 c = vec3(0, 0.75, 0);
+    float s = sdEllipsoid(p - c, vec3(0.55 + squash, 0.55 - squash, 0.55 + squash));
+    for (int i = 0; i < 5; i++) {
+      float fi = float(i);
+      float a = t * (0.7 + 0.13 * fi) + fi * 1.3;
+      vec3 o = vec3(cos(a) * 0.5, 0.15 + 0.35 * sin(a * 1.7 + fi), sin(a) * 0.5);
+      s = smin(s, length(p - c - o) - (0.2 + 0.04 * fi), 0.28);
+    }
+    float core = length(p - c - vec3(0.05 * sin(t), 0.05, 0)) - 0.24;
+    // the core sits inside the shell: only a cut (slab face) can land inside it
+    return vec2(min(s, core), core < 0.0 ? 1.0 : 0.0);
+  }
+  if (uKind == 3) { // sentinel
+    vec3 c = vec3(0, 1.45, 0);
+    vec2 d = vec2(sdCapsule(p, vec3(0), c - vec3(0, 0.55, 0), 0.06), 0.0);
+    d = U(d, vec2(sdCapsule(p, vec3(0, 0.0, 0), vec3(0, 0.05, 0), 0.35), 0.0));
+    d = U(d, vec2(length(p - c) - 0.24, 1.0));
+    vec3 q = p - c;
+    q.xz = rot(t * 0.6) * q.xz;
+    vec3 q1 = q; q1.yz = rot(1.5708) * q1.yz;
+    d = U(d, vec2(sdTorus(q1, 0.62, 0.05), 0.0));
+    vec3 q2 = q; q2.xy = rot(1.5708) * q2.xy; q2.yz = rot(t * 1.1) * q2.yz;
+    d = U(d, vec2(sdTorus(q2, 0.45, 0.045), 0.0));
+    // notches on the outer ring
+    vec3 qn = q1; float an = atan(qn.z, qn.x); float k = 6.28318 / 4.0; an = mod(an + k * 0.5, k) - k * 0.5;
+    vec3 nb = vec3(cos(an), 0, sin(an)) * length(qn.xz); nb.y = qn.y;
+    d = U(d, vec2(length(nb - vec3(0.62, 0, 0)) - 0.1, 0.0));
+    return d;
+  }
+  if (uKind == 4) { // chain
+    vec2 d = vec2(1e9, 0.0);
+    for (int i = 0; i < 6; i++) {
+      float fi = float(i);
+      float z = 0.9 - fi * 0.36;
+      float x = 0.32 * sin(t * 2.2 - fi * 0.8);
+      float y = 0.28 + (i == 0 ? 0.55 : (i == 1 ? 0.2 : 0.0)) + 0.04 * sin(t * 2.2 - fi * 0.8 + 1.0);
+      float r = 0.3 - fi * 0.035;
+      d = U(d, vec2(length(p - vec3(x, y, z)) - r, 0.0));
+    }
+    float xt = 0.32 * sin(t * 2.2 - 5.6);
+    d = U(d, vec2(sdCapsule(p, vec3(0.32 * sin(t * 2.2 - 4.0), 0.3, -0.9), vec3(xt, 0.55, -1.25), 0.07), 1.0));
+    // mandibles
+    vec3 hp = vec3(0.32 * sin(t * 2.2), 0.83, 0.9);
+    d = U(d, vec2(min(sdCapsule(p, hp + vec3(0.12, -0.05, 0.15), hp + vec3(0.2, -0.15, 0.38), 0.035), sdCapsule(p, hp + vec3(-0.12, -0.05, 0.15), hp + vec3(-0.2, -0.15, 0.38), 0.035)), 0.0));
+    return d;
+  }
+  // kite
+  vec3 c = vec3(0, 1.4 + 0.08 * sin(t * 1.5), 0);
+  vec3 q = p - c;
+  float open = 0.5 + 0.5 * sin(t * 0.9);
+  q.xz = rot(mix(1.5708, 0.0, smoothstep(0.6, 0.9, open))) * q.xz; // edge-on most of the time
+  vec3 qr = q; qr.xy = rot(0.785398) * qr.xy;
+  vec3 b = abs(qr) - vec3(0.48, 0.48, 0.025);
+  float plate = length(max(b, 0.0)) + min(max(b.x, max(b.y, b.z)), 0.0) - 0.01;
+  vec2 d = vec2(plate, 0.0);
+  d = U(d, vec2(length(q * vec3(1, 1, 0.6)) - 0.12, 1.0));
+  d = U(d, vec2(sdCapsule(q, vec3(0, -0.68, 0), vec3(0.05 * sin(t * 2.0), -1.05, 0), 0.02), 0.0));
+  return d;
+}
+
+// The tilted/offset creature as seen in our slice. Our slice: w = 0, view coords p.
+// Creature hyperplane normal n = (0,0,-sinθ, cosθ), offset uOff along W.
+// Returns (distance in our slice, material, slab part, body part)
+vec4 enemy(vec3 p) {
+  float s = sin(uTilt), c = cos(uTilt);
+  float a = -p.z * s - uOff * c;            // signed distance along its normal
+  vec3 q = vec3(p.x, p.y, p.z * c - uOff * s); // coords inside its hyperplane
+  vec2 b = creature(q);
+  float slab = abs(a) - THICK;
+  return vec4(max(b.x, slab), b.y, slab, b.x);
+}
+
+float map(vec3 p, out int id) {
+  vec4 e = enemy(p);
+  float fl = p.y;
+  id = e.x < fl ? 1 : 0;
+  return min(e.x, fl);
+}
+float mapE(vec3 p) { return enemy(p).x; }
+
+vec3 normalAt(vec3 p) {
+  const vec2 k = vec2(1, -1); const float h = 0.0015; int id;
+  return normalize(k.xyy * map(p + k.xyy * h, id) + k.yyx * map(p + k.yyx * h, id) + k.yxy * map(p + k.yxy * h, id) + k.xxx * map(p + k.xxx * h, id));
+}
+float shadow(vec3 ro, vec3 rd) {
+  float res = 1.0, t = 0.02;
+  for (int i = 0; i < 40; i++) {
+    float h = mapE(ro + rd * t);
+    res = min(res, 10.0 * h / t);
+    t += clamp(h, 0.02, 0.3);
+    if (res < 0.001 || t > 6.0) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+// 4D distance to the creature (for the halo): body distance combined with slab offset.
+float dist4(vec3 p) {
+  float s = sin(uTilt), c = cos(uTilt);
+  float a = -p.z * s - uOff * c;
+  vec3 q = vec3(p.x, p.y, p.z * c - uOff * s);
+  float b = max(creature(q).x, 0.0);
+  return length(vec2(b, max(abs(a) - THICK, 0.0)));
+}
+
+void main() {
+  vec2 frag2 = gl_FragCoord.xy;
+  vec2 uv = (frag2 - 0.5 * uRes) / uRes.y;
+  float camA = uCam;
+  vec3 target = vec3(0, 0.85, 0);
+  vec3 ro = target + vec3(sin(camA) * 4.3, 0.75, cos(camA) * 4.3);
+  vec3 fw = normalize(target - ro);
+  vec3 rt = normalize(cross(fw, vec3(0, 1, 0)));
+  vec3 up = cross(rt, fw);
+  float fov = 1.25;
+  vec3 rd = normalize(fw * fov + rt * uv.x + up * uv.y);
+  float px = 1.0 / (uRes.y * fov);
+
+  float t = 0.0; int id = -1; bool hit = false;
+  float edge = 1e9; float run = 1e9; bool inRun = false;
+  float glow = 1e9;
+  for (int i = 0; i < 160; i++) {
+    vec3 p = ro + rd * t;
+    float d = map(p, id);
+    float de = mapE(p);
+    float pxd = de / (px * t + 1e-4);
+    if (pxd < 2.0) { inRun = true; run = min(run, pxd); }
+    else if (inRun) { edge = min(edge, run); inRun = false; run = 1e9; }
+    if (i % 3 == 0 && t < 9.0) glow = min(glow, dist4(p));
+    if (d < 0.0006 * t + 0.0005) { hit = true; break; }
+    t += d * (pxd < 3.0 ? 0.55 : 0.9);
+    if (t > 40.0) break;
+  }
+  vec3 col = FOG;
+  vec3 L = normalize(vec3(0.5, 0.9, 0.35));
+  float sideSign = (uOff >= 0.0) ? 1.0 : -1.0;
+  vec3 sideCol = sideSign > 0.0 ? ANA : KATA;
+  float inner = 0.0;
+  if (hit) {
+    vec3 p = ro + rd * t;
+    vec3 n = normalAt(p);
+    float dif = clamp(dot(n, L), 0.0, 1.0);
+    float sh = smoothstep(0.3, 0.7, shadow(p + n * 0.01, L));
+    float l = dif * sh;
+    if (id == 0) {
+      col = mix(mix(vec3(0.0015, 0.0015, 0.002), vec3(0.005, 0.005, 0.006), smoothstep(0.06, 0.1, l)), vec3(0.011, 0.011, 0.013), smoothstep(0.42, 0.48, l));
+      // a faint floor ring for scale (1 unit = 1 m)
+      float r = length(p.xz);
+      col += vec3(0.05, 0.05, 0.06) * (1.0 - smoothstep(0.0, 0.02, abs(r - 1.5))) * 0.5;
+    } else {
+      vec4 e = enemy(p);
+      col = mix(vec3(0.70, 0.70, 0.73), vec3(1.0), smoothstep(0.42, 0.48, l));
+      if (e.y > 0.5) col = mix(HOT * 0.65, HOT, smoothstep(0.42, 0.48, l));
+      if (e.z > e.w - 0.002) {
+        float hatch = step(0.5, fract((p.x + p.y) * 6.0 + uTime * 0.5));
+        vec3 base = e.y > 0.5 ? HOT : sideCol;
+        col = mix(base, vec3(1.0), 0.35 * hatch);
+      } else {
+        float c = clamp(dot(n, -rd), 0.0, 1.0);
+        inner = 1.0 - smoothstep(0.12, 0.32, c);
+      }
+    }
+    col = mix(col, FOG, 1.0 - exp(-0.004 * t * t));
+  }
+  // a run of near-misses the ray left again passed a silhouette; a run that ends on the creature is the hit itself
+  if (inRun && !(hit && id == 1)) edge = min(edge, run);
+  bool hitE = hit && id == 1;
+  float line = 1.0 - smoothstep(0.6, 1.4, edge);
+  col = mix(col, vec3(0.0), line);
+  col = mix(col, vec3(0.0), inner);
+  // halo: creature near but not in our slice
+  float g = exp(-max(glow, 0.0) * 2.8) * (hitE ? 0.07 : 0.28);
+  if (abs(uOff) > 0.001 || uTilt > 0.01) col += sideCol * g;
+  frag = vec4(pow(clamp(col, 0.0, 1.0), vec3(0.4545)), 1.0);
+}`;
+
+const VS = `#version 300 es
+in vec2 pos; void main() { gl_Position = vec4(pos, 0.0, 1.0); }`;
+
+const W = 480, H = 360;
+const gl = document.createElement('canvas').getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
+let prog = null, U = {};
+if (gl) {
+  gl.canvas.width = W; gl.canvas.height = H;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s)); return s; };
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(prog)); prog = null; }
+}
+if (prog) {
+  gl.useProgram(prog);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'pos'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  for (const n of ['uRes', 'uTime', 'uTilt', 'uOff', 'uCam', 'uKind']) U[n] = gl.getUniformLocation(prog, n);
+  gl.viewport(0, 0, W, H);
+  gl.uniform2f(U.uRes, W, H);
+} else {
+  for (const c of cards) { const x = c.canvas.getContext('2d'); x.fillStyle = '#9a9aa6'; x.font = '16px monospace'; x.fillText('WebGL2 unavailable', 20, 40); }
+}
+
+// --- controls ---
+const S = { tilt: 0, off: 0, walking: true, cam: 0.6, gameTime: 3.0, drag: false, activity: 1 };
+const tiltI = document.getElementById('tilt'), offI = document.getElementById('off');
+const tiltO = document.getElementById('tilt-o'), offO = document.getElementById('off-o');
+const presets = { 'v-slice': [0, 0], 'v-tilt': [70, 0], 'v-off': [0, 0.5] };
+function syncOut() {
+  tiltO.textContent = S.tilt + '°';
+  offO.textContent = (S.off >= 0 ? '+' : '') + S.off.toFixed(2);
+  for (const id in presets) {
+    const [a, b] = presets[id];
+    document.getElementById(id).setAttribute('aria-pressed', String(a === S.tilt && Math.abs(b - S.off) < 1e-6));
+  }
+}
+for (const id in presets) document.getElementById(id).addEventListener('click', () => {
+  [S.tilt, S.off] = presets[id]; tiltI.value = S.tilt; offI.value = S.off; syncOut();
+});
+tiltI.addEventListener('input', () => { S.tilt = +tiltI.value; syncOut(); });
+offI.addEventListener('input', () => { S.off = +offI.value; syncOut(); });
+const walkB = document.getElementById('walk');
+const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (reduce) { S.walking = false; }
+function syncWalk() { walkB.textContent = S.walking ? 'Stand still' : 'Walk'; walkB.setAttribute('aria-pressed', String(S.walking)); }
+syncWalk();
+walkB.addEventListener('click', () => { S.walking = !S.walking; syncWalk(); });
+let lastX = 0;
+for (const c of cards) {
+  c.canvas.addEventListener('pointerdown', (e) => { S.drag = true; lastX = e.clientX; c.canvas.setPointerCapture(e.pointerId); });
+  c.canvas.addEventListener('pointermove', (e) => { if (!S.drag) return; const dx = e.clientX - lastX; lastX = e.clientX; S.cam -= dx * 0.01; S.dragMove = Math.min(1, Math.abs(dx) * 0.2); });
+  c.canvas.addEventListener('pointerup', () => { S.drag = false; });
+  c.canvas.addEventListener('pointercancel', () => { S.drag = false; });
+}
+syncOut();
+
+// --- loop: time only passes when you move ---
+const tsEl = document.getElementById('ts');
+const visible = new Set();
+const io = new IntersectionObserver((es) => { for (const e of es) e.isIntersecting ? visible.add(e.target) : visible.delete(e.target); });
+for (const c of cards) io.observe(c.canvas);
+let prev = performance.now(); let frame = 0;
+function draw(c) {
+  gl.uniform1f(U.uTime, S.gameTime);
+  gl.uniform1f(U.uTilt, S.tilt * Math.PI / 180);
+  gl.uniform1f(U.uOff, S.off);
+  gl.uniform1f(U.uCam, S.cam);
+  gl.uniform1i(U.uKind, c.kind);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  c.canvas.getContext('2d').drawImage(gl.canvas, 0, 0);
+}
+function tick(now) {
+  const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+  const move = S.walking ? 1 : (S.dragMove || 0);
+  S.dragMove = (S.dragMove || 0) * 0.85;
+  const target = Math.max(0.03, move);
+  S.activity += (target - S.activity) * Math.min(1, dt * 8);
+  if (S.walking) S.cam += dt * 0.18;
+  S.gameTime += dt * S.activity;
+  tsEl.textContent = S.activity.toFixed(2);
+  if (prog) for (const c of cards) if (visible.has(c.canvas) || frame < 2) draw(c);
+  frame++;
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>

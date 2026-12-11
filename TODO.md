@@ -21,8 +21,9 @@ Principles:
 
 ## Enemies: learnable patterns instead of AI
 
-Current behaviour (`Enemy` / `updateEnemy` in `src/game.ts`) is a placeholder: `hunter` and
-`lurker` both keep a fixed distance and W offset from the player and strafe on a random timer.
+Roster and current rules: docs/enemies.md (strider, blob, sentinel). The blob and sentinel follow a
+learnable rule; the strider still moves like the old placeholder (keeps a fixed distance, strafes on a
+random timer).
 They activate only when close or when they can see you, and dormant ones can be shot from range
 without reacting. They get stuck on terrain (no pathfinding, only `collide()` sliding).
 
@@ -51,8 +52,9 @@ scattered 4D primitives and 6 enemy spawns. We need real levels:
 - Blocked or dangerous directions must be readable *before* you commit to them, e.g. a glow or
   cross-section that shows up as you approach.
 - A data format (or at least helpers) so levels are not long lists of raw coordinates.
-- Keep the uniform budget in mind (≤ 224 vectors, see CLAUDE.md): levels have a hard cap on
-  primitive and enemy counts.
+- Levels have hard caps: `MAX_PRIMS` (48 cutting any one slice), `MAX_ENEMIES` (12), `MAX_BULLETS` (32)
+  in `shader.ts`. The `Scene` uniform block has room for more (see CLAUDE.md), but each step up costs a little
+  frame time on the Iris Xe.
 
 ### First levels (tutorial sequence)
 

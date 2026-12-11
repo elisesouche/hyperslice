@@ -1,10 +1,12 @@
 import { Vector4 } from 'three';
 import { EnemyKind, Level, buildLevel } from './level';
 import { UP, dist4, flat, orthonormalizeXZW, rotatePair, rotateToward, sliceAngle, v4 } from './math4d';
-import { BODY, BULLET_R, bodySDF, lineOfSight, worldGradient, worldSDF } from './sdf';
+import { BODY, BULLET_R, CREATURE, Kind, STRIDER, bodySDF, creatureSDF, lineOfSight, worldGradient, worldSDF } from './sdf';
 import { Input } from './input';
 
 export const EYE_HEIGHT = 1.6;
+
+const KIND_SHAPE: Record<EnemyKind, Kind> = { strider: Kind.Strider, blob: Kind.Blob, sentinel: Kind.Sentinel };
 
 export class Player {
   pos: Vector4;
@@ -42,9 +44,13 @@ export class Enemy {
   fireTimer: number;
   strafe = Math.random() < 0.5 ? -1 : 1;
   strafeTimer = 1 + Math.random() * 2;
-  /** Lurkers keep this signed offset from the player's slice. */
-  lurkOffset: number;
   seesPlayer = false;
+  /** Shape index for the renderer and sdf.ts. */
+  shape: Kind;
+  /** Facing inside its own hyperplane (horizontal, orthogonal to `normal`). */
+  fwd: Vector4;
+  /** Animation phase; its meaning depends on the kind (see Kind in sdf.ts). */
+  phase = 0;
 
   constructor(
     public kind: EnemyKind,
@@ -52,11 +58,22 @@ export class Enemy {
     public normal: Vector4,
   ) {
     this.fireTimer = 1 + Math.random();
-    this.lurkOffset = Math.random() < 0.5 ? -0.9 : 0.9;
+    this.shape = KIND_SHAPE[kind];
+    // Start facing world -Z (toward the usual spawn side), or X if that is the normal.
+    this.fwd = v4(0, 0, -1, 0);
+    if (Math.abs(this.fwd.dot(normal)) > 0.95) this.fwd.set(1, 0, 0, 0);
+    this.orthoFwd();
+  }
+
+  /** Keep `fwd` horizontal, unit and orthogonal to `normal` after the normal moved. */
+  orthoFwd(): void {
+    flat(this.fwd).addScaledVector(this.normal, -this.fwd.dot(this.normal));
+    if (this.fwd.lengthSq() < 1e-8) this.fwd.set(-this.normal.z, 0, this.normal.x, 0);
+    this.fwd.normalize();
   }
 
   eye(): Vector4 {
-    return this.pos.clone().addScaledVector(UP, EYE_HEIGHT);
+    return this.pos.clone().addScaledVector(UP, CREATURE[this.shape].eye);
   }
 
   get scale(): number {
@@ -71,6 +88,8 @@ export interface Bullet {
   life: number;
   /** Game seconds since it was fired (caps the trail so it never reaches behind the muzzle). */
   age: number;
+  /** Normal of the slice it was fired in (player bullets; decides whether a blob's shell stops it). */
+  normal?: Vector4;
 }
 
 export type GameState = 'playing' | 'dead' | 'won';
@@ -82,6 +101,12 @@ const MOUSE_SENS = 0.0022;
 const PLAYER_BULLET_SPEED = 28;
 const ENEMY_BULLET_SPEED = 7;
 const ACTIVATE_DIST = 11;
+/** Sentinel slice rotation, rad per game second. */
+const SENTINEL_SWEEP = 0.5;
+/** A bullet kills a blob only when fired from a slice tilted more than this from the blob's (rad). */
+const BLOB_MIN_ANGLE = (20 * Math.PI) / 180;
+/** How fast a blob turns its slice toward yours (15°/s; the player tilts at ~52°/s). */
+const BLOB_TURN = (15 * Math.PI) / 180;
 
 export class Game {
   level: Level;
@@ -179,6 +204,7 @@ export class Game {
       owner: 'player',
       life: 3,
       age: 0,
+      normal: p.normal.clone(),
     });
     // Gunshots wake things up nearby, across W too.
     for (const e of this.enemies) {
@@ -226,6 +252,15 @@ export class Game {
     }
     if (this.state !== 'playing') return;
 
+    if (e.kind === 'blob') e.phase += dt;
+    if (e.kind === 'sentinel') {
+      // A 4D lighthouse: its slice turns at a fixed rate, forever, whether it has seen you or not.
+      // Rotating (normal, fwd) together turns the hyperplane about its side axis.
+      rotatePair(e.normal, e.fwd, SENTINEL_SWEEP * dt);
+      e.orthoFwd();
+      e.phase += SENTINEL_SWEEP * dt;
+    }
+
     const p = this.player;
     const toMe = e.pos.clone().sub(p.pos); // v = c - P
     flat(toMe);
@@ -242,15 +277,52 @@ export class Game {
       else return;
     }
 
-    // --- Orient: make our hyperplane contain the player. ---
-    // Hunters additionally align with the player's slice (so they become fully visible);
-    // lurkers rotate only as much as needed, staying a sliver or invisible.
+    if (e.kind === 'strider') this.striderMove(e, dt, toMe);
+    else if (e.kind === 'blob') this.blobMove(e, dt);
+    this.enemyFire(e, dt, eye, chest);
+  }
+
+  /**
+   * Blob: protects itself by turning its slice to match yours (seen whole, it is immune), but only
+   * at BLOB_TURN. You tilt faster than that: tilt away, see its hatched cut, shoot before it catches up.
+   * It drifts toward where you are, as seen inside its own slice, and stops ~5 m away.
+   */
+  private blobMove(e: Enemy, dt: number): void {
+    const pn = this.player.normal;
+    const target = flat(pn.clone().multiplyScalar(Math.sign(e.normal.dot(pn)) || 1)).normalize();
+    rotateToward(e.normal, target, BLOB_TURN * dt);
+    e.orthoFwd();
+
+    const to = flat(this.player.pos.clone().sub(e.pos));
+    to.addScaledVector(e.normal, -to.dot(e.normal)); // stay in our own hyperplane
+    const d = to.length();
+    if (d < 1e-4) return;
+    to.divideScalar(d);
+    rotateToward(e.fwd, to, 1.5 * dt);
+    e.orthoFwd();
+    const speed = Math.max(-0.8, Math.min(1.0, (d - 5) * 0.5));
+    e.pos.addScaledVector(to, speed * dt);
+    this.collide(e.pos, 0.42);
+    // collide() may push it off its hyperplane slightly; that only moves the slice, not its angle.
+  }
+
+  /** Strider (placeholder movement, carried over from the old hunter): aligns with your slice, keeps ~5 m, strafes. */
+  private striderMove(e: Enemy, dt: number, toMe: Vector4): void {
+    const p = this.player;
+
+    // --- Orient: our hyperplane turns to contain the player and align with their slice. ---
     const vhat = toMe.clone().normalize();
-    const base =
-      e.kind === 'hunter' ? p.normal.clone().multiplyScalar(Math.sign(e.normal.dot(p.normal)) || 1) : e.normal.clone();
+    const base = p.normal.clone().multiplyScalar(Math.sign(e.normal.dot(p.normal)) || 1);
     const targetN = base.addScaledVector(vhat, -base.dot(vhat));
     if (targetN.lengthSq() > 1e-6) {
-      rotateToward(e.normal, targetN.normalize(), (e.kind === 'hunter' ? 0.9 : 1.4) * dt);
+      rotateToward(e.normal, targetN.normalize(), 0.9 * dt);
+    }
+    e.orthoFwd();
+    // The turret turns toward the player (as seen inside our own hyperplane).
+    const aim = vhat.clone().negate().addScaledVector(e.normal, vhat.dot(e.normal));
+    if (aim.lengthSq() > 1e-6) {
+      rotateToward(e.fwd, aim.normalize(), 2.5 * dt);
+      e.orthoFwd();
     }
 
     // --- Move ---
@@ -268,18 +340,20 @@ export class Game {
       e.strafeTimer = 1.2 + Math.random() * 2;
     }
 
-    const targetH = e.kind === 'hunter' ? 0 : e.lurkOffset;
-    const desired = e.kind === 'hunter' ? 5 : 7;
     const vel = v4()
-      .addScaledVector(p.normal, (targetH - h) * 1.5)
-      .addScaledVector(sDir, (desired - sDist) * 0.8)
+      .addScaledVector(p.normal, -h * 1.5)
+      .addScaledVector(sDir, (5 - sDist) * 0.8)
       .addScaledVector(perp, e.strafe * 0.9);
-    const maxSpeed = e.kind === 'hunter' ? 2.2 : 1.6;
-    if (vel.length() > maxSpeed) vel.setLength(maxSpeed);
+    if (vel.length() > 2.2) vel.setLength(2.2);
+    const before = e.pos.clone();
     e.pos.addScaledVector(flat(vel), dt);
     this.collide(e.pos, 0.42);
+    // Gait advances with the distance actually walked, so legs never skate when blocked.
+    e.phase += dist4(before, e.pos) / STRIDER.stride;
+  }
 
-    // --- Fire ---
+  /** Shared by every kind: fire along our own slice when we see the player. */
+  private enemyFire(e: Enemy, dt: number, eye: Vector4, chest: Vector4): void {
     e.fireTimer -= dt;
     if (e.fireTimer <= 0 && e.seesPlayer) {
       const dir = chest.clone().sub(eye);
@@ -291,7 +365,7 @@ export class Game {
         life: 6,
         age: 0,
       });
-      e.fireTimer = e.kind === 'hunter' ? 1.4 + Math.random() * 0.8 : 2.4 + Math.random();
+      e.fireTimer = e.kind === 'blob' ? 2.4 + Math.random() : 1.4 + Math.random() * 0.8;
     } else if (e.fireTimer <= 0) {
       e.fireTimer = 0.2;
     }
@@ -318,12 +392,17 @@ export class Game {
           }
         } else {
           for (const e of this.enemies) {
-            if (e.alive && bodySDF(b.pos, e.pos, e.normal) < BULLET_R) {
-              e.alive = false;
-              e.flash = 1;
-              alive = false;
+            if (!e.alive || creatureSDF(b.pos, e) >= BULLET_R) continue;
+            alive = false;
+            // Blob: the shell soaks up bullets fired from (nearly) its own slice, i.e. whenever you
+            // see it whole and white. Seen as a hatched cut (your slice tilted > 20°), a hit kills.
+            if (e.kind === 'blob' && (!b.normal || sliceAngle(b.normal, e.normal) < BLOB_MIN_ANGLE)) {
+              e.flash = 0.35;
               break;
             }
+            e.alive = false;
+            e.flash = 1;
+            break;
           }
         }
       }
