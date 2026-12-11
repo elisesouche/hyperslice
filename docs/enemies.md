@@ -47,9 +47,9 @@ Taking the enemy's weapon turns "clear the room" into "choose the order". Propos
 - Per enemy in the `Scene` UBO: `uEnemyPos`, `uEnemyNormal`, `uEnemyState` (flash, scale, sees you,
   kind), `uEnemyFwd` (xzw facing, y animation phase).
 - The shader skips enemies whose bounding ball (`CREATURE[kind].bound`) is farther than the nearest
-  terrain (`mapEnemies(p, dmax, …)`); `calcNormal` and the strider's leg loop start at `ZERO` so the
+  terrain (`mapEnemies(p, dmax, …)`), and each primary / shadow ray only considers enemies whose ball it
+  passes near (`enemyMask`); `calcNormal` and the strider's leg loop start at `ZERO` so the
   compiler doesn't inline/unroll the creature code several times.
 - Hits: `creatureSDF` (exact shape). Player bullets remember their shooter's slice normal (blob rule).
 - Cost: on NVIDIA at 1080p the frame went from ~12.7 to ~19–21 ms at spawn, measured while another
-  session was also using the GPU, so not reliable; the user reports it plays fine. Re-measure on a
-  quiet GPU before optimising (likely candidates: cheaper strider IK, bounding checks in the shadow pass).
+  session was also using the GPU, so not reliable; the user reports it plays fine. Per-ray culling (Dec 2026) brought "6 enemies close" at scale 1 from 25.4 to 15.8 ms.

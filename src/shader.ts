@@ -159,14 +159,49 @@ float primSDF(int i, vec3 x) {
   return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
 }
 
+// --- Per-ray culling ---
+// Before marching, a ray tests every object's bounding ball once and keeps a bit mask of the ones
+// it comes near; the march skips the rest. A ball the ray (t in 0..tmax) never comes within
+// r + slack * (t + r) of cannot be hit and, with slack = a few pixels per unit of distance, cannot
+// come close enough to draw an outline either.
+const float SHADOW_TMAX = 14.0;
+bool hasBit(uvec2 m, int i) { return (((i < 32 ? m.x : m.y) >> (i & 31)) & 1u) != 0u; }
+uvec2 primMask(vec3 ro, vec3 rd, float slack, float tmax) {
+  uvec2 m = uvec2(0u);
+  for (int i = 0; i < MAX_PRIMS; i++) {
+    if (i >= uPrimCount) break;
+    vec4 bs = uPrimBound[i];
+    vec3 oc = bs.xyz - ro;
+    float tc = clamp(dot(oc, rd), 0.0, tmax);
+    float rr = bs.w + slack * (tc + bs.w);
+    vec3 off = oc - rd * tc;
+    if (dot(off, off) >= rr * rr) continue;
+    if (i < 32) m.x |= 1u << i; else m.y |= 1u << (i - 32);
+  }
+  return m;
+}
+// Bullets have no outlines: only hits count.
+uint bulletMask(vec3 rd) {
+  uint m = 0u;
+  for (int i = 0; i < MAX_BULLETS; i++) {
+    if (i >= uBulletCount) break;
+    vec4 b = uBullet[i];
+    vec3 off = b.xyz - rd * max(dot(b.xyz, rd), 0.0);
+    float rr = BULLET_R + 0.01;
+    if (dot(off, off) + b.w * b.w < rr * rr) m |= 1u << i;
+  }
+  return m;
+}
+
 // withCeiling = false for shadow rays: the sun shines in through the ceiling.
-float mapWorld(vec3 x, out int id, bool withCeiling) {
+float mapWorld(vec3 x, out int id, bool withCeiling, uvec2 mask) {
   float d = uCamPos.y + x.y; // floor at world y = 0
   id = ID_FLOOR;
   float dc = CEILING_Y - uCamPos.y - x.y;
   if (withCeiling && dc < d) { d = dc; id = ID_CEILING; }
   for (int i = 0; i < MAX_PRIMS; i++) {
     if (i >= uPrimCount) break;
+    if (!hasBit(mask, i)) continue;
     // The true distance is never less than the distance to the bounding sphere,
     // so if that alone cannot beat the current best, skip the full evaluation.
     vec4 bs = uPrimBound[i];
@@ -279,13 +314,33 @@ float enemyBound(vec4 p, int i) {
 
 vec2 enemyParts(vec4 p, int i) { return enemyEval(p, i).xy; }
 
-// Nearest enemy closer than dmax (else returns dmax, id = -1). Passing the terrain distance as
-// dmax lets the bounding balls skip creatures that cannot be the nearest surface.
-float mapEnemies(vec4 p, float dmax, out int id) {
-  float d = dmax;
-  id = -1;
+// Per-ray culling of enemies (see primMask): the ray toWorld(ro + rd t) in 4D against the
+// enemyBound ball.
+uint enemyMask(vec3 ro, vec3 rd, float slack, float tmax) {
+  vec4 o = toWorld(ro), d = uSliceR * rd.x + UP * rd.y + uSliceF * rd.z;
+  uint m = 0u;
   for (int i = 0; i < MAX_ENEMIES; i++) {
     if (i >= uEnemyCount) break;
+    vec2 b = CREATURE_BOUND[enemyKind(i)];
+    vec4 oc = uEnemyPos[i] + UP * b.x - o;
+    float r = (b.y + THICK) * uEnemyState[i].y;
+    float tc = clamp(dot(oc, d), 0.0, tmax);
+    float rr = r + slack * (tc + r);
+    vec4 off = oc - d * tc;
+    if (dot(off, off) < rr * rr) m |= 1u << i;
+  }
+  return m;
+}
+
+// Nearest enemy closer than dmax (else returns dmax, id = -1). Passing the terrain distance as
+// dmax lets the bounding balls skip creatures that cannot be the nearest surface.
+float mapEnemies(vec4 p, float dmax, out int id, uint mask) {
+  float d = dmax;
+  id = -1;
+  if (mask == 0u) return d;
+  for (int i = 0; i < MAX_ENEMIES; i++) {
+    if (i >= uEnemyCount) break;
+    if (((mask >> i) & 1u) == 0u) continue;
     if (enemyBound(p, i) >= d) continue;
     vec2 e = enemyParts(p, i);
     float di = max(e.x, e.y);
@@ -294,11 +349,13 @@ float mapEnemies(vec4 p, float dmax, out int id) {
   return d;
 }
 
-float mapBullets(vec3 x, out int id) {
+float mapBullets(vec3 x, out int id, uint mask) {
   float d = 1e9;
   id = -1;
+  if (mask == 0u) return d;
   for (int i = 0; i < MAX_BULLETS; i++) {
     if (i >= uBulletCount) break;
+    if (((mask >> i) & 1u) == 0u) continue;
     vec4 b = uBullet[i];
     float di = length(vec4(x - b.xyz, b.w)) - BULLET_R;
     if (di < d) { d = di; id = i; }
@@ -308,21 +365,14 @@ float mapBullets(vec3 x, out int id) {
 
 bool bulletIsPlayers(int i) { return uBullet[i].w >= 0.0; }
 
-float map(vec3 x) {
-  int a; int b; int c;
-  float dw = mapWorld(x, a, true);
-  return min(mapEnemies(toWorld(x), dw, b), mapBullets(x, c));
-}
-
-float mapSolid(vec3 x) {
-  int a; int b;
-  return mapEnemies(toWorld(x), mapWorld(x, a, false), b);
-}
-
 // Distance to one surface, by the id the march uses.
 float surfaceSDF(int sid, vec3 x) {
   if (sid == ID_FLOOR) return uCamPos.y + x.y;
   if (sid == ID_CEILING) return CEILING_Y - uCamPos.y - x.y;
+  if (sid >= ID_BULLET) {
+    vec4 b = uBullet[sid - ID_BULLET];
+    return length(vec4(x - b.xyz, b.w)) - BULLET_R;
+  }
   if (sid >= ID_ENEMY) {
     vec2 e = enemyParts(toWorld(x), sid - ID_ENEMY);
     return max(e.x, e.y);
@@ -363,27 +413,33 @@ vec4 bulletTrail(int i) {
   return q * (TRAIL_MAX / 127.0);
 }
 
-// Tetrahedral gradient: 4 distance evaluations instead of 6. Written as a loop starting at ZERO
-// (which the compiler can't fold) so map() — creatures included — is emitted once, not 4 times.
-vec3 calcNormal(vec3 x) {
+// Tetrahedral gradient of the surface that was hit (the whole scene only differs within h of a
+// crease): 4 distance evaluations instead of 6. Written as a loop starting at ZERO
+// (which the compiler can't fold) so surfaceSDF() — creatures included — is emitted once, not 4 times.
+vec3 calcNormal(int sid, vec3 x) {
   const float h = 0.002;
   vec3 n = vec3(0.0);
   for (int i = ZERO; i < 4; i++) {
     vec3 e = 2.0 * vec3(float(((i + 3) >> 1) & 1), float((i >> 1) & 1), float(i & 1)) - 1.0;
-    n += e * map(x + e * h);
+    n += e * surfaceSDF(sid, x + e * h);
   }
   return normalize(n);
 }
 
 float softShadow(vec3 ro, vec3 rd) {
+  // Penumbra: res = 10 h / t only matters below ~0.7, i.e. within 0.07 t of the ray.
+  uvec2 pm = primMask(ro, rd, 0.1, SHADOW_TMAX);
+  uint em = enemyMask(ro, rd, 0.1, SHADOW_TMAX);
   float res = 1.0;
   float t = 0.05;
   for (int i = 0; i < 24; i++) {
-    float h = mapSolid(ro + rd * t);
+    vec3 x = ro + rd * t;
+    int a; int b;
+    float h = mapEnemies(toWorld(x), mapWorld(x, a, false, pm), b, em);
     res = min(res, 10.0 * h / t);
     if (res < 0.3) return 0.0; // only used through smoothstep(0.3, 0.7, ·): fully dark already
     t += clamp(h, 0.05, 0.6);
-    if (t > 14.0) break;
+    if (t > SHADOW_TMAX) break;
   }
   return clamp(res, 0.0, 1.0);
 }
@@ -429,13 +485,17 @@ void main() {
   bool inRun = false; int runId = -1; float runMin = 1e9;
   float edgePx = 1e9; int edgeId = -1; int contactId = -2;
   bool lastNear = false;
+  // Only what the ray comes near (3 px of slack for outlines): most of the scene drops out per pixel.
+  uvec2 pmask = primMask(vec3(0.0), rd, 3.0 * px, 90.0);
+  uint emask = enemyMask(vec3(0.0), rd, 3.0 * px, 90.0);
+  uint bmask = bulletMask(rd);
 
   for (int s = 0; s < 110; s++) {
     vec3 x = rd * t;
     int wid; int eid; int bid;
-    float dw = mapWorld(x, wid, true);
-    float de = mapEnemies(toWorld(x), dw, eid);
-    float db = mapBullets(x, bid);
+    float dw = mapWorld(x, wid, true, pmask);
+    float de = mapEnemies(toWorld(x), dw, eid, emask);
+    float db = mapBullets(x, bid, bmask);
     float ds = dw; int sid = wid;
     if (de < ds) { ds = de; sid = ID_ENEMY + eid; }
     float r = ds / (px * max(t, 0.05));
@@ -481,7 +541,7 @@ void main() {
   if (hit) {
     vec3 x = rd * t;
     vec4 p = toWorld(x);
-    vec3 n = calcNormal(x);
+    vec3 n = calcNormal(id, x);
     vec3 L = uLight3;
     float dif = clamp(dot(n, L), 0.0, 1.0);
     float sh = dif > 0.0 ? smoothstep(0.3, 0.7, softShadow(x + n * 0.01, L)) : 0.0;
